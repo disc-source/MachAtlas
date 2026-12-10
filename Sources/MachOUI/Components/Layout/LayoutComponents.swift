@@ -134,7 +134,10 @@ public struct ByteMapRow: View, Equatable {
                 if i < props.cells.count { onSelectCell(props.startOffset + i * cellBytes) }
             }
             .accessibilityLabel("Byte map row \(props.offset)")
+            // One line at its natural width: squeezed, `__LINKEDIT` broke after `__LINK`.
             Text(props.label).font(Theme.Font.mono(11)).foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
         }
     }
 
