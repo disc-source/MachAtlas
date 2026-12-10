@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "Mach",
+    name: "MachAtlas",
     platforms: [
         .macOS(.v14)
     ],
@@ -10,7 +10,7 @@ let package = Package(
         .library(name: "MachOCore", targets: ["MachOCore"]),
         .library(name: "MachOUI", targets: ["MachOUI"]),
         .library(name: "MachOBridge", targets: ["MachOBridge"]),
-        .executable(name: "Mach", targets: ["Mach"])
+        .executable(name: "MachAtlas", targets: ["MachAtlas"])
     ],
     dependencies: [
         // The byte-level parser, a sibling checkout.
@@ -40,9 +40,9 @@ let package = Package(
 
         // Thin app target: window scene, menu commands.
         .executableTarget(
-            name: "Mach",
+            name: "MachAtlas",
             dependencies: ["MachOCore", "MachOUI", "MachOBridge"],
-            path: "Sources/Mach"
+            path: "Sources/MachAtlas"
         ),
 
         // Swift Testing suites (`swift test`).

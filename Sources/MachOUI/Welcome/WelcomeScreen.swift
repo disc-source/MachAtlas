@@ -107,7 +107,7 @@ private struct OpenPane: View {
         VStack(spacing: 0) {
             VStack(spacing: 2) {
                 AppIconTile()
-                Text("Mach-O Explorer")
+                Text("MachAtlas")
                     .font(.system(size: 24, weight: .semibold))
                     .padding(.top, 14)
                 Text(props.version)
@@ -121,7 +121,7 @@ private struct OpenPane: View {
 
             VStack(spacing: 2) {
                 ActionRow(symbol: "square.grid.2x2", title: "Open an App…",
-                          detail: "Pick from /Applications; opens its executable", shortcut: "⇧⌘A") {
+                          detail: "Inspect the main executable of an app", shortcut: "⇧⌘A") {
                     send(.openApp)
                 }
                 ActionRow(symbol: "text.line.first.and.arrowtriangle.forward", title: "Go to Path…",
@@ -133,7 +133,7 @@ private struct OpenPane: View {
 
             Spacer(minLength: 14)
 
-            Toggle("Show this window when Mach-O Explorer opens", isOn: Binding(
+            Toggle("Show this window when MachAtlas opens", isOn: Binding(
                 get: { props.showAtLaunch }, set: { send(.showAtLaunch($0)) }))
                 .toggleStyle(.checkbox)
                 .font(Theme.Font.small)
@@ -146,39 +146,12 @@ private struct OpenPane: View {
     }
 }
 
-/// The app icon: three stacked layers on a dark tile.
+/// The app icon, as in the Dock.
 struct AppIconTile: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .fill(Color(light: 0x1C1F26, dark: 0x1C1F26))
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
-            }
-            .overlay { LayersGlyph().frame(width: 54, height: 54) }
+        AppIconArt()
             .frame(width: 88, height: 88)
             .shadow(color: .black.opacity(0.22), radius: 8, y: 6)
-            .accessibilityHidden(true)
-    }
-}
-
-/// The design's 24×24 layers glyph, scaled to its frame.
-private struct LayersGlyph: View {
-    var body: some View {
-        Canvas { ctx, size in
-            let s = size.width / 24
-            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: y * s) }
-            let style = StrokeStyle(lineWidth: 1.6 * s, lineCap: .round, lineJoin: .round)
-            var top = Path()
-            top.addLines([p(12, 3), p(3, 7.5), p(12, 12), p(21, 7.5)])
-            top.closeSubpath()
-            ctx.stroke(top, with: .color(Color(light: 0xFF9F43, dark: 0xFF9F43)), style: style)
-            for (y, color) in [(CGFloat(12), 0x4DA3FF), (16.5, 0xC59CFF)] as [(CGFloat, UInt32)] {
-                var chevron = Path()
-                chevron.addLines([p(3, y), p(12, y + 4.5), p(21, y)])
-                ctx.stroke(chevron, with: .color(Color(light: color, dark: color)), style: style)
-            }
-        }
     }
 }
 

@@ -1,17 +1,20 @@
-# Mach: Mach-O Explorer
+# MachAtlas
 
 A native macOS (SwiftUI) structure viewer for Mach-O binaries. It has four views: Structure, Layout, Symbols and Signature. The Structure view includes a File Layout strip: the whole slice drawn as proportional regions, with a bracket under the segment that holds the selection; clicking a region jumps there. The Signature view decodes the SuperBlob and CodeDirectory and verifies every code page's SHA-256 (the only side effect, run by the store and fed back as actions).
 
-For now it runs on a built-in sample: the universal `hello` binary from the design. A real parser plugs in behind `MachOFileSource`.
+It opens real files through the sibling MachOParser package (executables, universal binaries, dylibs, bundles, object files; `.app` and `.framework` open their main executable). It starts on a welcome window with recent files; the built-in sample, the universal `hello` binary from the design, is under Help ▸ Open Sample Binary.
 
 ## Quick start
 
 ```bash
-swift run Mach                 # launch (opens Structure)
-swift run Mach --view layout   # open straight into layout | symbols | signature
+swift run MachAtlas                        # launch (opens the welcome window)
+swift run MachAtlas --open /usr/lib/dyld   # open a file directly
+swift run MachAtlas --sample               # open the sample binary, skipping the welcome window
+swift run MachAtlas --view layout          # sample in layout | symbols | signature
 scripts/test.sh                # Swift Testing suites (works with Command Line Tools only)
 scripts/ui_flows.sh            # drive the real app through every click (needs Accessibility); see UI_FLOWS.md
-scripts/package_app.sh         # dist/Mach.app + zip
+scripts/make_icon.sh           # render the icon to Assets/AppIcon.icns (from AppIconArt)
+scripts/package_app.sh         # dist/MachAtlas.app + zip
 open Package.swift             # Xcode
 ```
 

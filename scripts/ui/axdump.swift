@@ -1,4 +1,4 @@
-// Dumps the accessibility tree of the running Mach app (role, title/description/value, frame).
+// Dumps the accessibility tree of the running MachAtlas app (role, title/description/value, frame).
 // Usage: swift scripts/ui/axdump.swift [maxDepth]
 import AppKit
 import ApplicationServices
@@ -16,7 +16,7 @@ func frame(_ e: AXUIElement) -> CGRect? {
 }
 let maxDepth = CommandLine.arguments.count > 1 ? Int(CommandLine.arguments[1])! : 40
 guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "").first(where: { _ in false })
-    ?? NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == "Mach" }) else {
+    ?? NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == "MachAtlas" }) else {
     print("Mach not running"); exit(1)
 }
 let root = AXUIElementCreateApplication(app.processIdentifier)

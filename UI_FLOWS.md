@@ -1,4 +1,4 @@
-# Mach: UI flows, functionality and click-by-click results
+# MachAtlas: UI flows, functionality and click-by-click results
 
 Tested 2026-12-10, macOS (arm64), debug build, Swift 6.3 from the Command Line Tools. The system
 was in dark mode, so the screenshots also check the dark theme tokens.
@@ -21,7 +21,7 @@ result of driving the real app through all of it with `scripts/ui_flows.sh`.
 ## 1. How it was tested
 
 `scripts/ui_flows.sh` builds the app and `scripts/ui/flows.swift`, then runs 11 flows. Each flow
-launches a fresh `.build/debug/Mach` with `MACH_TRACE_ACTIONS=1` and drives it through the macOS
+launches a fresh `.build/debug/MachAtlas` with `MACH_TRACE_ACTIONS=1` and drives it through the macOS
 Accessibility API:
 
 - **Buttons and rows** are pressed with `AXPress`.
@@ -74,7 +74,7 @@ checked it in the real app.
 
 ### F1. Launch defaults
 
-The window opens titled "Mach-O Explorer", in the Structure view, on the arm64 slice. Only the Load
+The window opens titled "MachAtlas", in the Structure view, on the arm64 slice. Only the Load
 Commands group is expanded, `LC_SEGMENT_64 (__TEXT)` is selected, and its Segment Name field is
 selected.
 

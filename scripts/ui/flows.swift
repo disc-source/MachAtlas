@@ -47,7 +47,7 @@ final class Session {
         self.shots = shots
         logURL = FileManager.default.temporaryDirectory.appendingPathComponent("mach-ui-\(UUID().uuidString).log")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
-        proc.executableURL = URL(fileURLWithPath: ".build/debug/Mach")
+        proc.executableURL = URL(fileURLWithPath: ".build/debug/MachAtlas")
         proc.arguments = args
         var env = ProcessInfo.processInfo.environment
         env["MACH_TRACE_ACTIONS"] = "1"
@@ -309,7 +309,7 @@ let viewNames = ["Structure", "Layout", "Symbols", "Signature"]
 
 
 flow("F1 Launch defaults", shots: shots) { s in
-    check("window titled Mach-O Explorer", (attr(s.window!, kAXTitleAttribute) as? String) == "Mach-O Explorer")
+    check("window titled MachAtlas", (attr(s.window!, kAXTitleAttribute) as? String) == "MachAtlas")
     check("Structure view selected", s.find("Structure", role: "AXButton")?.selected == true)
     check("arm64 slice selected", s.find("arm64, 0xC000")?.selected == true)
     check("LC_SEGMENT_64 __TEXT selected", s.find("LC_SEGMENT_64, __TEXT")?.selected == true)
@@ -705,7 +705,7 @@ flow("F11 Keyboard shortcuts", shots: shots) { s in
 /// The welcome window runs against its own defaults domain, seeded with three recent files: a
 /// universal binary, a thin one (the app itself) and one that no longer exists.
 let welcomeSuite = "dev.mach.ui-flows.\(UUID().uuidString)"
-let thinPath = FileManager.default.currentDirectoryPath + "/.build/debug/Mach"
+let thinPath = FileManager.default.currentDirectoryPath + "/.build/debug/MachAtlas"
 do {
     let now = Date().timeIntervalSinceReferenceDate
     let seed: [[String: Any]] = [
@@ -718,14 +718,14 @@ do {
     d.synchronize()
 }
 let welcomeEnv = ["MACH_DEFAULTS_SUITE": welcomeSuite]
-let welcomeTitle = "Welcome to Mach-O Explorer"
-let showAtLaunchLabel = "Show this window when Mach-O Explorer opens"
+let welcomeTitle = "Welcome to MachAtlas"
+let showAtLaunchLabel = "Show this window when MachAtlas opens"
 
 flow("F12 Welcome window", env: welcomeEnv, sample: false, shots: shots) { s in
     s.allWindows = true
     s.wait { s.find("true, MH_EXECUTE", prefix: true) != nil }
     check("launch shows only the welcome window", s.windowTitles() == [welcomeTitle], "\(s.windowTitles())")
-    check("app name and drop zone", s.has(text: "Mach-O Explorer") && s.has(text: "Drop a Mach-O file here"))
+    check("app name and drop zone", s.has(text: "MachAtlas") && s.has(text: "Drop a Mach-O file here"))
     for b in ["Choose File…", "Open an App…", "Go to Path…", "Show in Finder", "Open"] {
         check("button \(b)", s.find(b, role: "AXButton") != nil)
     }
@@ -734,7 +734,7 @@ flow("F12 Welcome window", env: welcomeEnv, sample: false, shots: shots) { s in
     check("recent count", s.has(text: "3 files"))
     let universal = s.find("true, MH_EXECUTE", prefix: true)
     check("universal row lists both slices", universal?.label.contains("x86_64 and arm64e") == true, universal?.label ?? "missing")
-    check("thin row", s.find("Mach, MH_EXECUTE, arm64", prefix: true) != nil)
+    check("thin row", s.find("MachAtlas, MH_EXECUTE, arm64", prefix: true) != nil)
     check("missing row", s.find("gone.dylib, MH_DYLIB", prefix: true) != nil)
     check("first row selected: Open enabled", s.find("Open", role: "AXButton")?.enabled == true)
     s.screenshot("F12-welcome")
@@ -755,10 +755,10 @@ flow("F12 Welcome window", env: welcomeEnv, sample: false, shots: shots) { s in
         s.click(field.center)
         s.type("true")
         check("filter keeps matching rows only",
-              s.find("true, MH_EXECUTE", prefix: true) != nil && s.find("Mach, MH_EXECUTE", prefix: true) == nil)
+              s.find("true, MH_EXECUTE", prefix: true) != nil && s.find("MachAtlas, MH_EXECUTE", prefix: true) == nil)
         check("count still shows every recent file", s.has(text: "3 files"))
         s.press("Clear filter")
-        check("clearing the filter brings rows back", s.find("Mach, MH_EXECUTE", prefix: true) != nil)
+        check("clearing the filter brings rows back", s.find("MachAtlas, MH_EXECUTE", prefix: true) != nil)
         _ = s.newActions()
     } else {
         check("find filter field", false, "missing")

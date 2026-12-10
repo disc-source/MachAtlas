@@ -8,16 +8,23 @@ import SwiftUI
 /// Open, drag and drop, `--open`), plus menu commands that dispatch into the focused window's store.
 /// An explorer window without a file shows the built-in sample `hello` binary.
 @main
-struct MachApp: App {
+struct MachAtlasApp: App {
     init() {
-        // `swift run` launches a bare executable; make it a regular foreground app.
+        if let dir = LaunchOptions.exportIconDirectory {
+            IconExport.run(into: dir)
+        }
+        // `swift run` launches a bare executable; make it a regular foreground app with the icon
+        // that a packaged build gets from AppIcon.icns.
         NSApplication.shared.setActivationPolicy(.regular)
+        if Bundle.main.bundleIdentifier == nil {
+            NSApplication.shared.applicationIconImage = IconExport.image(size: 512)
+        }
     }
 
     var body: some Scene {
         // First scene: the one SwiftUI opens at launch. It hands off to an explorer window right
         // away when launched with `--open`, `--sample` or `--view`.
-        Window("Welcome to Mach-O Explorer", id: WelcomeWindow.id) {
+        Window("Welcome to MachAtlas", id: WelcomeWindow.id) {
             WelcomeWindow()
                 .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
         }
@@ -26,7 +33,7 @@ struct MachApp: App {
         .defaultPosition(.center)
         .keyboardShortcut("1", modifiers: [.command, .shift])
 
-        WindowGroup("Mach-O Explorer", id: "explorer", for: OpenRequest.self) { $request in
+        WindowGroup("MachAtlas", id: "explorer", for: OpenRequest.self) { $request in
             DocumentWindow(request: request)
                 .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
         }
@@ -57,6 +64,13 @@ enum LaunchOptions {
         return ExplorerView(rawValue: args[i + 1])
     }()
 
+    /// `--export-icon <dir>`: write the icon's PNGs for `iconutil` and quit (scripts/make_icon.sh).
+    static let exportIconDirectory: URL? = {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--export-icon"), i + 1 < args.count else { return nil }
+        return URL(fileURLWithPath: args[i + 1], isDirectory: true)
+    }()
+
     /// `--sample` (or `--view` without `--open`): start on the sample binary, skipping the welcome
     /// window (UI checks, screenshots).
     static let sample: Bool = CommandLine.arguments.contains("--sample") || view != nil
@@ -74,6 +88,37 @@ enum LaunchOptions {
     }
 
     @MainActor private static var launchPending = true
+}
+
+// MARK: - Icon
+
+/// Renders `AppIconCanvas` to images.
+@MainActor
+enum IconExport {
+    static func image(size: CGFloat) -> NSImage? {
+        let renderer = ImageRenderer(content: AppIconCanvas().frame(width: size, height: size))
+        renderer.scale = 1
+        return renderer.nsImage
+    }
+
+    /// Writes an `.iconset` folder's PNGs (16–512 pt at 1× and 2×) into `dir`, then exits.
+    static func run(into dir: URL) -> Never {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var failed = false
+        for points in [16, 32, 128, 256, 512] {
+            for scale in [1, 2] {
+                let px = CGFloat(points * scale)
+                let name = scale == 1 ? "icon_\(points)x\(points).png" : "icon_\(points)x\(points)@2x.png"
+                guard let tiff = image(size: px)?.tiffRepresentation,
+                      let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]),
+                      (try? png.write(to: dir.appendingPathComponent(name))) != nil else {
+                    failed = true
+                    continue
+                }
+            }
+        }
+        exit(failed ? 1 : 0)
+    }
 }
 
 // MARK: - Open requests
@@ -178,8 +223,8 @@ struct DocumentWindow: View {
 
     /// The sample keeps the app's name as its title (UI checks look for it); files show their name.
     private var title: String {
-        guard url != nil else { return "Mach-O Explorer" }
-        return store?.file.name ?? url?.lastPathComponent ?? "Mach-O Explorer"
+        guard url != nil else { return "MachAtlas" }
+        return store?.file.name ?? url?.lastPathComponent ?? "MachAtlas"
     }
 
     private func load() async {

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_NAME="Mach"
-EXECUTABLE_NAME="Mach"
-BUNDLE_ID="dev.sahayaraj.mach"
+APP_NAME="MachAtlas"
+EXECUTABLE_NAME="MachAtlas"
+BUNDLE_ID="dev.sahayaraj.machatlas"
 VERSION="${1:-0.1.0}"
 
 echo "Building ${EXECUTABLE_NAME} (release)..."
