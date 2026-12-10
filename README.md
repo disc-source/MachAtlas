@@ -70,6 +70,7 @@ Pass `--sample` on its own. AppKit reads `-key value` pairs from the command lin
 ```bash
 scripts/test.sh        # unit tests (Swift Testing; works with the Command Line Tools alone)
 scripts/ui_flows.sh    # drive the real app through every flow (needs Accessibility permission)
+scripts/ui_flows.sh --calculator   # the same kind of flows on macOS Calculator, a large real binary
 scripts/make_icon.sh   # render the icon to Assets/AppIcon.icns and Assets/AppIcon.png
 open Package.swift     # open in Xcode
 ```

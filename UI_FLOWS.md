@@ -265,18 +265,26 @@ compared with its CodeDirectory slot. The header chip then reads `valid · 9/9 p
 ```bash
 scripts/ui_flows.sh                 # build + all flows; screenshots in .build/ui-shots
 scripts/ui_flows.sh /tmp/shots      # screenshots elsewhere
+scripts/ui_flows.sh --calculator    # the flows on macOS Calculator; screenshots in .build/ui-shots-calculator
 swift scripts/ui/axdump.swift       # dump the accessibility tree of a running Mach
 ```
+
+There are two suites, sharing the helpers in `scripts/ui/runner.swift`:
+
+- **`scripts/ui/flows.swift`**: the flows in this document, on the built-in sample binary. Its checks use the sample's exact values.
+- **`scripts/ui/calculator_flows.swift`**: flows C1–C10 on `/System/Applications/Calculator.app`, a universal binary with about 2,000 symbols, thousands of chained fixups and hundreds of code pages. They catch what the small sample cannot: views that build every row at once (the Symbols view once stalled for 11 s on this binary), and controls that squeeze when there are hundreds of items (the page-hash strip). The expected values are read from the binary with `lipo`, `otool` and `codesign`, so the suite keeps working after a macOS update changes Calculator. Set `CALCULATOR_BINARY` to run it on another universal binary.
+
+Both suites use a throwaway defaults domain, so they neither read your preferences nor add files to your recent list.
 
 **Requirements:**
 
 - The terminal needs **Accessibility** permission (System Settings › Privacy & Security › Accessibility).
 - Don't use the mouse or keyboard while the flows run (about 2 minutes); they take over both.
-- The runner quits any `Mach` already running before it starts.
+- The runner quits any `MachAtlas` already running before it starts.
 
 The script exits 0 when every check passes, and prints `FAIL [flow] step: detail` for each failure.
 
-**To add a flow:** add a `flow("Fn …") { s in … }` block to `scripts/ui/flows.swift`.
+**To add a flow:** add a `flow("Fn …") { s in … }` block to `scripts/ui/flows.swift`, or a `calcFlow("Cn …") { s in … }` block to `scripts/ui/calculator_flows.swift`.
 
 - Use `s.press(label)` for buttons and rows, and `s.click(point)` for things that need a real mouse click.
 - Use `s.key(code, flags)` for shortcuts and `s.type(text)` for typing.
