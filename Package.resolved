@@ -1,0 +1,15 @@
+{
+  "originHash" : "c61b5f408144d8ba9b645db956d7e4a2381f11acd304ccc8c4203755cfb80a53",
+  "pins" : [
+    {
+      "identity" : "machoparser",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/disc-source/MachOParser.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "340402901346a5c3b1e85b343271cd5669e74ab9"
+      }
+    }
+  ],
+  "version" : 3
+}
