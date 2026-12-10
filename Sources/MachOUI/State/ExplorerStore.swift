@@ -25,7 +25,15 @@ public final class ExplorerStore {
     @ObservationIgnored private let trace = ProcessInfo.processInfo.environment["MACH_TRACE_ACTIONS"] != nil
 
     public func send(_ action: ExplorerAction) {
-        if trace { FileHandle.standardError.write(Data("action: \(action)\n".utf8)) }
+        if trace {
+            // A batch of page results would print thousands of elements; log its extent instead.
+            let line = if case .pagesChecked(let slice, let first, let results) = action {
+                "pagesChecked(slice: \(slice), first: \(first), count: \(results.count))"
+            } else {
+                "\(action)"
+            }
+            FileHandle.standardError.write(Data("action: \(line)\n".utf8))
+        }
         var next = state
         ExplorerReducer.reduce(&next, action, file: file)
         if next != state { state = next }
@@ -47,12 +55,24 @@ public final class ExplorerStore {
         let count = slice.codeSignature.codeDirectory.nCodeSlots
         verification?.cancel()
         verification = Task { [weak self] in
-            for page in 0..<count {
-                let result = await Task.detached(priority: .userInitiated) {
-                    SignatureVerifier.check(slice, page: page)
+            var first = 0
+            while first < count {
+                // Hash pages off the main thread for about a quarter second, then report them as one
+                // action: a large binary has tens of thousands of pages, and one action per page
+                // re-rendered the window for each.
+                let start = first
+                let results = await Task.detached(priority: .userInitiated) {
+                    let clock = ContinuousClock(), began = clock.now
+                    var out: [PageCheck] = []
+                    for page in start..<count {
+                        out.append(SignatureVerifier.check(slice, page: page))
+                        if clock.now - began > .milliseconds(250) { break }
+                    }
+                    return out
                 }.value
                 guard !Task.isCancelled else { return }
-                self?.send(.pageChecked(slice: sliceIdx, page: page, result))
+                self?.send(.pagesChecked(slice: sliceIdx, first: start, results))
+                first += results.count
             }
         }
     }

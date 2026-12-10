@@ -135,7 +135,7 @@ public enum SignatureSelectors {
         let bandProps = bands.enumerated().map { i, b in
             let span = b.from == b.to ? "\(b.from)" : "\(b.from)–\(b.to)"
             return PageBand(label: "\(b.name) · \(i == 0 && b.from != b.to ? "pages " : "")\(span)",
-                            size: b.size, kind: b.kind)
+                            size: b.size, pageCount: b.to - b.from + 1, kind: b.kind)
         }
         return PageStripProps(detail: "click a page · hashes cover \(Fmt.range(0, cd.codeLimit - 1))",
                               pages: pages, bands: bandProps)

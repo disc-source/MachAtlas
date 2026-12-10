@@ -76,6 +76,35 @@ struct SelectorTests {
         #expect(LayoutSelectors.byteMap(s, cellSize: .b256, focus: 1).rows.flatMap(\.cells).count == 131)
     }
 
+    /// The sweep gives every cell the kind a plain per-cell filter over all regions gives.
+    @Test func byteMapSweepMatchesPerCellLookup() {
+        func reference(_ range: Range<Int>, _ s: Slice) -> RegionKind {
+            let overlapping = s.regions.filter { $0.range.overlaps(range) }
+            if let content = overlapping.first(where: { !LayoutSelectors.padding.contains($0.kind) }) { return content.kind }
+            if let pad = overlapping.first { return pad.kind }
+            switch s.segment(containingFileOffset: range.lowerBound)?.name {
+            case "__TEXT": return .textPadding
+            case "__LINKEDIT": return .linkedit
+            default: return .dataPadding
+            }
+        }
+        for s in file.slices {
+            for size in [CellSize.b64, .b256] {
+                let cells = LayoutSelectors.byteMap(s, cellSize: size, focus: 0).rows.flatMap(\.cells)
+                let expected = cells.indices.map { i in
+                    reference(i * size.bytes..<min(s.size, (i + 1) * size.bytes), s)
+                }
+                #expect(cells.map(\.kind) == expected)
+            }
+        }
+    }
+
+    @Test func exportTrieIndentStopsGrowing() {
+        #expect(ExportTrieView.indent(depth: 0) == 0)
+        #expect(ExportTrieView.indent(depth: 3) == 36)
+        #expect(ExportTrieView.indent(depth: 40) == ExportTrieView.indent(depth: ExportTrieView.maxIndentDepth))
+    }
+
     @Test func layoutContentsAndPageZero() {
         let p = LayoutSelectors.screen(file, state)
         #expect(p.contents.items.map(\.label).prefix(3) == ["mach_header_64", "Load commands", "Zero fill"])

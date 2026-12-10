@@ -151,6 +151,8 @@ public struct PageStripItem: Hashable, Sendable {
 public struct PageBand: Hashable, Sendable {
     public let label: String
     public let size: Int
+    /// Pages the band spans: sets its width when the strip scrolls.
+    public let pageCount: Int
     public let kind: RegionKind
 }
 
@@ -176,6 +178,9 @@ public struct PageStrip: View, Equatable {
 
     static let spacing: CGFloat = 2
 
+    /// Above this many pages the strip is built lazily.
+    static let lazyPageCount = 1_000
+
     /// Narrowest page button that still shows its number: binaries with hundreds of pages
     /// otherwise squeezed each button to a few points, unreadable and hard to click.
     static func minCellWidth(pageCount: Int) -> CGFloat {
@@ -197,44 +202,36 @@ public struct PageStrip: View, Equatable {
             ScrollViewReader { proxy in
                 // Pages and segment bands scroll together, so the bands stay under their pages.
                 ScrollView(.horizontal) {
-                    VStack(spacing: 4) {
-                        WeightedHStack(weights: props.pages.map { CGFloat($0.size) },
-                                       minWidths: props.pages.map { _ in cell }, spacing: Self.spacing) {
-                            ForEach(props.pages, id: \.index) { page in
-                                Button { onSelect(page.index) } label: {
-                                    Text("\(page.index)")
-                                        .font(Theme.Font.mono(10.5))
-                                        .foregroundStyle(page.selected ? Theme.onAccent : Theme.textPrimary)
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                        .background(RoundedRectangle(cornerRadius: 4)
-                                            .fill(page.selected ? Theme.accent : Theme.pageTint(page.kind)))
-                                        .contentShape(Rectangle())
+                    VStack(alignment: .leading, spacing: 4) {
+                        if props.pages.count > Self.lazyPageCount {
+                            // Tens of thousands of pages (a 180 MB binary): building and weighing every
+                            // button at once froze the window. They far overflow the pane, so each is at
+                            // its minimum width anyway; lay them out lazily. Below the threshold every
+                            // button stays in the accessibility tree.
+                            LazyHStack(spacing: Self.spacing) {
+                                ForEach(props.pages, id: \.index) { page in
+                                    pageButton(page).frame(width: cell)
                                 }
-                                .buttonStyle(.plain)
-                                .frame(height: 22)
-                                .id(page.index)
-                                .accessibilityLabel("Page \(page.index)")
-                                .accessibilityAddTraits(page.selected ? .isSelected : [])
                             }
-                        }
-                        .frame(width: width, height: 22)
-                        WeightedHStack(weights: props.bands.map { CGFloat($0.size) },
-                                       minWidths: props.bands.map { _ in 104 }, spacing: Self.spacing) {
-                            ForEach(Array(props.bands.enumerated()), id: \.offset) { _, band in
-                                Text(band.label)
-                                    .font(Theme.Font.mono(10.5))
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                    .padding(.top, 2)
-                                    .padding(.trailing, 6)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .overlay(alignment: .top) { Theme.region(band.kind).frame(height: 1.5) }
-                                    // A band only a few pages wide truncates its caption; hover shows it whole.
-                                    .help(band.label)
+                            .frame(height: 22)
+                            HStack(spacing: Self.spacing) {
+                                ForEach(Array(props.bands.enumerated()), id: \.offset) { _, band in
+                                    bandLabel(band)
+                                        .frame(width: CGFloat(band.pageCount) * (cell + Self.spacing) - Self.spacing)
+                                }
                             }
+                        } else {
+                            WeightedHStack(weights: props.pages.map { CGFloat($0.size) },
+                                           minWidths: props.pages.map { _ in cell }, spacing: Self.spacing) {
+                                ForEach(props.pages, id: \.index) { page in pageButton(page) }
+                            }
+                            .frame(width: width, height: 22)
+                            WeightedHStack(weights: props.bands.map { CGFloat($0.size) },
+                                           minWidths: props.bands.map { _ in 104 }, spacing: Self.spacing) {
+                                ForEach(Array(props.bands.enumerated()), id: \.offset) { _, band in bandLabel(band) }
+                            }
+                            .frame(width: width)
                         }
-                        .frame(width: width)
                     }
                     .padding(.bottom, width > available ? 8 : 0) // room for the scroller
                 }
@@ -248,6 +245,37 @@ public struct PageStrip: View, Equatable {
             }
             .padding(EdgeInsets(top: 10, leading: 12, bottom: 6, trailing: 12))
         }
+    }
+
+    private func pageButton(_ page: PageStripItem) -> some View {
+        Button { onSelect(page.index) } label: {
+            Text("\(page.index)")
+                .font(Theme.Font.mono(10.5))
+                .foregroundStyle(page.selected ? Theme.onAccent : Theme.textPrimary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 4)
+                    .fill(page.selected ? Theme.accent : Theme.pageTint(page.kind)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(height: 22)
+        .id(page.index)
+        .accessibilityLabel("Page \(page.index)")
+        .accessibilityAddTraits(page.selected ? .isSelected : [])
+    }
+
+    private func bandLabel(_ band: PageBand) -> some View {
+        Text(band.label)
+            .font(Theme.Font.mono(10.5))
+            .foregroundStyle(Theme.textSecondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.top, 2)
+            .padding(.trailing, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) { Theme.region(band.kind).frame(height: 1.5) }
+            // A band only a few pages wide truncates its caption; hover shows it whole.
+            .help(band.label)
     }
 
     public nonisolated static func == (l: Self, r: Self) -> Bool { l.props == r.props }

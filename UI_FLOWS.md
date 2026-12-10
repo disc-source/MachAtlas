@@ -229,7 +229,7 @@ compared with its CodeDirectory slot. The header chip then reads `valid · 9/9 p
 | Sidebar: x86_64 | `selectSlice(0)`, `verifySignature` | That slice is verified the first time it is shown ("valid · 3/3 pages"). The selected page is clamped to 2. | ✓ |
 | Sidebar: `LC_MAIN` | `selectNode(loadCommand(12))` | Switches to Structure. | ✓ |
 
-**Verification is the window's only side effect.** The store starts it in `ExplorerStore.runEffects`: automatically the first time a slice's Signature view is shown, and again on `verifySignature`. Results come back as `pageChecked(slice:page:_)` actions, so the reducer and every component stay pure.
+**Verification is the window's only side effect.** The store starts it in `ExplorerStore.runEffects`: automatically the first time a slice's Signature view is shown, and again on `verifySignature`. Results come back in batches as `pagesChecked(slice:first:_)` actions, about four a second, so the reducer and every component stay pure.
 
 **About the sample data.** The signature is real. `SampleHello` writes a genuine SuperBlob and version-0x20400 CodeDirectory, whose slots are the SHA-256 of the sample's own pages; the CDHash is the hash of that CodeDirectory. The design's hash strings were placeholders, so the hash values on screen differ from the mock-up. Pages that are all zeros share one hash (`AD7FACB2…`), which is expected.
 

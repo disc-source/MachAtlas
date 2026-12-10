@@ -35,6 +35,9 @@ public enum ExplorerAction: Hashable, Sendable {
     case verifySignature
     /// A result from the verification worker.
     case pageChecked(slice: Int, page: Int, PageCheck)
+    /// Results for consecutive pages starting at `first`: verification reports in batches, since one
+    /// action per page re-rendered the window tens of thousands of times on a large binary.
+    case pagesChecked(slice: Int, first: Int, [PageCheck])
 }
 
 /// The pure state transition function. No SwiftUI, no side effects: fully unit-testable.
@@ -172,6 +175,13 @@ public enum ExplorerReducer {
         case .pageChecked(let sliceIdx, let page, let result):
             guard var checks = state.pageChecks[sliceIdx], checks.indices.contains(page) else { return }
             checks[page] = result
+            state.pageChecks[sliceIdx] = checks
+
+        case .pagesChecked(let sliceIdx, let first, let results):
+            guard var checks = state.pageChecks[sliceIdx], first >= 0,
+                  first + results.count <= checks.count else { return }
+            state.pageChecks[sliceIdx] = nil // drop the state's reference so the write below is in place
+            checks.replaceSubrange(first..<(first + results.count), with: results)
             state.pageChecks[sliceIdx] = checks
         }
     }

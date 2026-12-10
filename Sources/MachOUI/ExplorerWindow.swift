@@ -102,8 +102,11 @@ public struct ExplorerWindow: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Theme.content)
                 if inspectorOpen {
-                    ScrollView { inspector() }
+                    // Content is pinned to the column's width: wider content (a deep exports trie)
+                    // otherwise widened the scroll content, which centred it over the main view.
+                    ScrollView(.vertical) { inspector().frame(width: Theme.Metric.inspectorWidth) }
                         .frame(width: Theme.Metric.inspectorWidth)
+                        .clipped()
                         .frame(maxHeight: .infinity, alignment: .top)
                         .background(Theme.inspector)
                         .overlay(alignment: .leading) { Theme.separator.frame(width: 1) }

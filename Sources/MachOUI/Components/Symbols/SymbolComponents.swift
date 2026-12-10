@@ -554,19 +554,29 @@ public struct ExportTrieView: View, Equatable {
                         .foregroundStyle(row.isRoot ? Theme.textTertiary : Theme.textPrimary)
                         .lineLimit(1).truncationMode(.middle)
                     if let detail = row.detail {
+                        // The offset stays whole on one line; the label truncates instead.
                         Text(detail)
                             .font(row.detail?.hasPrefix("+") == true ? Theme.Font.mono(12) : Theme.Font.small)
                             .foregroundStyle(Theme.textTertiary)
+                            .lineLimit(1)
+                            .fixedSize()
                     }
                     Spacer(minLength: 0)
                 }
                 .padding(.vertical, 3)
                 .padding(.trailing, 6)
-                .padding(.leading, 6 + CGFloat(row.depth) * 20)
+                .padding(.leading, 6 + Self.indent(depth: row.depth))
                 .background(RoundedRectangle(cornerRadius: 5).fill(row.highlighted ? Theme.highlight : .clear))
             }
         }
     }
+
+    static let indentStep: CGFloat = 12
+    /// Deepest level that still indents. Mangled C++ names make tries twenty or more levels deep,
+    /// which at full indent pushed rows far past the inspector's width.
+    static let maxIndentDepth = 8
+
+    static func indent(depth: Int) -> CGFloat { CGFloat(min(max(depth, 0), maxIndentDepth)) * indentStep }
 }
 
 #if DEBUG

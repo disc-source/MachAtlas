@@ -47,6 +47,7 @@ public enum LayoutSelectors {
         let rowCount = (count + columns - 1) / columns
         var rows: [ByteMapRowProps] = []
         rows.reserveCapacity(rowCount)
+        var sweep = RegionSweep(s)
         for r in 0..<rowCount {
             let rowStart = r * columns * cellBytes
             let rowRange = rowStart..<(rowStart + columns * cellBytes)
@@ -62,7 +63,7 @@ public enum LayoutSelectors {
                 } else {
                     inFocus ? 1 : 0.28
                 }
-                cells.append(ByteMapCell(kind: kind(of: range, in: s), opacity: opacity))
+                cells.append(ByteMapCell(kind: sweep.kind(of: range), opacity: opacity))
             }
             let label = s.segments.first { $0.fileSize > 0 && rowRange.contains($0.fileOff) }?.name ?? ""
             rows.append(ByteMapRowProps(id: r, offset: "0x" + Fmt.hexPadded(rowStart, 4), startOffset: rowStart,
@@ -73,16 +74,55 @@ public enum LayoutSelectors {
                             rows: rows, cellSize: cellSize)
     }
 
-    /// The most meaningful region overlapping a cell: content beats padding.
+    /// The most meaningful region overlapping a cell: content beats padding, and among equals the
+    /// region listed first wins.
     static func kind(of range: Range<Int>, in s: Slice) -> RegionKind {
-        let overlapping = s.regions.filter { $0.range.overlaps(range) }
-        let padding: Set<RegionKind> = [.textPadding, .dataPadding, .zeroFill]
-        if let content = overlapping.first(where: { !padding.contains($0.kind) }) { return content.kind }
-        if let pad = overlapping.first { return pad.kind }
-        switch s.segment(containingFileOffset: range.lowerBound)?.name {
-        case "__TEXT": return .textPadding
-        case "__LINKEDIT": return .linkedit
-        default: return .dataPadding
+        var sweep = RegionSweep(s)
+        return sweep.kind(of: range)
+    }
+
+    static let padding: Set<RegionKind> = [.textPadding, .dataPadding, .zeroFill]
+
+    /// Answers `kind(of:in:)` for cells visited in increasing offset order, in one pass over the
+    /// regions sorted by start. Filtering every region for every cell took minutes on a 180 MB slice
+    /// (millions of cells) and froze the window.
+    struct RegionSweep {
+        let slice: Slice
+        /// Non-empty regions with their position in `slice.regions`, sorted by start offset.
+        let sorted: [(index: Int, region: Region)]
+        var next = 0
+        /// Regions that started before the last cell's end and may still overlap later cells.
+        var active: [(index: Int, region: Region)] = []
+
+        init(_ s: Slice) {
+            slice = s
+            sorted = s.regions.enumerated().filter { !$0.element.range.isEmpty }
+                .map { (index: $0.offset, region: $0.element) }
+                .sorted { ($0.region.range.lowerBound, $0.index) < ($1.region.range.lowerBound, $1.index) }
+        }
+
+        /// `range` must not start before the previous call's range did.
+        mutating func kind(of range: Range<Int>) -> RegionKind {
+            while next < sorted.count, sorted[next].region.range.lowerBound < range.upperBound {
+                active.append(sorted[next])
+                next += 1
+            }
+            active.removeAll { $0.region.range.upperBound <= range.lowerBound }
+            var content: (index: Int, kind: RegionKind)?
+            var pad: (index: Int, kind: RegionKind)?
+            for (i, r) in active where r.range.overlaps(range) {
+                if LayoutSelectors.padding.contains(r.kind) {
+                    if pad == nil || i < pad!.index { pad = (i, r.kind) }
+                } else if content == nil || i < content!.index {
+                    content = (i, r.kind)
+                }
+            }
+            if let k = content ?? pad { return k.kind }
+            switch slice.segment(containingFileOffset: range.lowerBound)?.name {
+            case "__TEXT": return .textPadding
+            case "__LINKEDIT": return .linkedit
+            default: return .dataPadding
+            }
         }
     }
 

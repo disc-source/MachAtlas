@@ -31,6 +31,17 @@ struct SignatureTests {
         #expect(s.pageChecks[0] == nil)                 // results for an unverified slice are dropped
     }
 
+    @Test func batchedResults() {
+        var s = run(.verifySignature)
+        s = run(.pagesChecked(slice: 1, first: 2, [.match, .mismatch, .match]), from: s)
+        #expect(s.pageChecks[1] == [.pending, .pending, .match, .mismatch, .match, .pending, .pending, .pending, .pending])
+        let before = s
+        s = run(.pagesChecked(slice: 1, first: 8, [.match, .match]),   // runs past the last page
+                .pagesChecked(slice: 1, first: -1, [.match]),
+                .pagesChecked(slice: 0, first: 0, [.match]), from: s)  // slice not being verified
+        #expect(s == before)
+    }
+
     @Test func switchingSliceClampsPage() {
         let s = run(.selectPage(8), .selectSlot(0), .selectSlice(0))
         #expect(s.pageIdx == 2)                          // x86_64 has 3 code pages
@@ -65,6 +76,7 @@ struct SignatureTests {
         #expect(p.strip.detail == "click a page · hashes cover 0x0 – 0x80FF")
         #expect(p.strip.bands.map(\.label) == ["__TEXT · pages 0–3", "__DATA_CONST · 4–7", "__LINKEDIT · 8"])
         #expect(p.strip.pages.map(\.size).last == 256)
+        #expect(p.strip.bands.map(\.pageCount) == [4, 4, 1])  // sets band widths when the strip scrolls
         #expect(p.hashes.rows.count == 9)
         #expect(p.hashes.rows[8].cells[1].text == "0x8000 – 0x80FF")
         #expect(p.hashes.rows.allSatisfy { $0.cells[4].text == "✓ match" })

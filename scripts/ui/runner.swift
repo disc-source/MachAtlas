@@ -314,7 +314,7 @@ func expectActions(_ s: Session, _ step: String, _ expected: [String]) {
     // Page-hash results arrive asynchronously from the verification effect; they are checked
     // through the UI (verdict badge, Check column) rather than in exact action lists.
     let got = s.newActions().filter {
-        $0 != "setQuery(\"\")" && !$0.hasPrefix("pageChecked(")
+        $0 != "setQuery(\"\")" && !$0.hasPrefix("pageChecked(") && !$0.hasPrefix("pagesChecked(")
             && ($0 != "verifySignature" || expected.contains("verifySignature"))
     }
     check("\(step) → dispatches \(expected.isEmpty ? "nothing" : expected.joined(separator: ", "))",
