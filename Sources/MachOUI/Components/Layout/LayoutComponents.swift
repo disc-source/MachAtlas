@@ -73,14 +73,18 @@ public struct ByteMap: View, Equatable {
             .frame(height: 34)
             .overlay(alignment: .bottom) { Theme.separator.frame(height: 1) }
 
-            ScrollView(.horizontal) {
-                VStack(alignment: .leading, spacing: 2) {
+            // Its own scroll area, lazy: a large binary has hundreds of rows, which were all built at
+            // once and pushed the segment table below thousands of points of map.
+            ScrollView([.horizontal, .vertical]) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(props.rows) { row in
                         ByteMapRow(props: row, cellBytes: props.cellBytes, onSelectCell: onSelectCell).equatable()
                     }
                 }
                 .padding(EdgeInsets(top: 12, leading: 12, bottom: 10, trailing: 12))
             }
+            // A two-axis scroll view centres content narrower than itself; keep the map at the left.
+            .defaultScrollAnchor(.topLeading)
         }
     }
 
@@ -345,19 +349,35 @@ public struct WrapLayout: Layout {
         self.vSpacing = vSpacing
     }
 
-    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+    /// Child sizes are measured once per update, and the rows for the last width are kept: SwiftUI
+    /// asks for sizes several times per pass, and re-measuring thousands of chips each time was slow.
+    public struct Cache {
+        var sizes: [CGSize]
+        var width: CGFloat?
+        var rows: [Row] = []
+    }
+
+    public func makeCache(subviews: Subviews) -> Cache {
+        Cache(sizes: subviews.map { $0.sizeThatFits(.unspecified) })
+    }
+
+    public func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache = makeCache(subviews: subviews)
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, cache: &cache)
         let height = rows.map(\.height).reduce(0, +) + vSpacing * CGFloat(max(0, rows.count - 1))
         let width = rows.map(\.width).max() ?? 0
         return CGSize(width: proposal.width ?? width, height: height)
     }
 
-    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         var y = bounds.minY
-        for row in arrange(width: bounds.width, subviews: subviews) {
+        for row in arrange(width: bounds.width, cache: &cache) {
             var x = bounds.minX
             for i in row.indices {
-                let size = subviews[i].sizeThatFits(.unspecified)
+                let size = cache.sizes[i]
                 subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
                 x += size.width + hSpacing
             }
@@ -365,12 +385,12 @@ public struct WrapLayout: Layout {
         }
     }
 
-    private struct Row { var indices: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+    public struct Row { var indices: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
 
-    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+    private func arrange(width: CGFloat, cache: inout Cache) -> [Row] {
+        if cache.width == width { return cache.rows }
         var rows: [Row] = [Row()]
-        for (i, v) in subviews.enumerated() {
-            let size = v.sizeThatFits(.unspecified)
+        for (i, size) in cache.sizes.enumerated() {
             let needed = rows[rows.count - 1].indices.isEmpty ? size.width : rows[rows.count - 1].width + hSpacing + size.width
             if needed > width, !rows[rows.count - 1].indices.isEmpty {
                 rows.append(Row())
@@ -381,6 +401,8 @@ public struct WrapLayout: Layout {
             row.indices.append(i)
             rows.append(row)
         }
+        cache.width = width
+        cache.rows = rows
         return rows
     }
 }

@@ -92,13 +92,14 @@ public struct LayoutScreen: View, Equatable {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ByteMap(props: props.map, onSelectCell: send.map { .selectCell($0) },
-                        onCellSize: send.map { .cellSize($0) }).equatable()
-                MapLegend(props: props.legend).equatable()
-                SegmentTable(props: props.segments, onSelect: send.map { .selectSegment($0) }).equatable()
-            }
+        // The map scrolls on its own and takes the height left over, so the legend and the segment
+        // table stay on screen however large the binary is.
+        VStack(alignment: .leading, spacing: 0) {
+            ByteMap(props: props.map, onSelectCell: send.map { .selectCell($0) },
+                    onCellSize: send.map { .cellSize($0) }).equatable()
+                .frame(maxHeight: .infinity, alignment: .top)
+            MapLegend(props: props.legend).equatable().padding(.top, 8)
+            SegmentTable(props: props.segments, onSelect: send.map { .selectSegment($0) }).equatable()
         }
     }
 

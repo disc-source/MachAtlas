@@ -1,3 +1,4 @@
+import AppKit
 import MachOCore
 import SwiftUI
 
@@ -122,25 +123,74 @@ public struct StringPoolProps: Hashable, Sendable {
 }
 
 /// The string table as chips; the selected symbol's string is highlighted. Pure.
+///
+/// Chips are packed into lines from their text widths, which are cheap to compute (monospaced
+/// fonts), and the lines are lazy: a string table can hold thousands of entries, and building and
+/// measuring every chip as a view stalled the window.
 public struct StringPool: View, Equatable {
     public let props: StringPoolProps
+    @State private var width: CGFloat = 0
 
     public init(props: StringPoolProps) { self.props = props }
+
+    static let spacing: CGFloat = 6
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PaneHeader(title: "String Table", detail: props.subtitle)
-            WrapLayout(hSpacing: 6, vSpacing: 6) {
-                ForEach(Array(props.entries.enumerated()), id: \.offset) { _, e in StringChip(props: e) }
+            LazyVStack(alignment: .leading, spacing: Self.spacing) {
+                ForEach(Self.lines(widths: props.entries.map(StringChip.width), available: width)) { line in
+                    HStack(alignment: .top, spacing: Self.spacing) {
+                        ForEach(line.indices, id: \.self) { StringChip(props: props.entries[$0]) }
+                    }
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(EdgeInsets(top: 10, leading: 12, bottom: 12, trailing: 12))
         }
     }
+
+    struct Line: Identifiable {
+        let indices: Range<Int>
+        var id: Int { indices.lowerBound }
+    }
+
+    /// Greedy line breaking, as `WrapLayout` does it. Before the first geometry pass the width is
+    /// unknown; a typical width keeps that first frame from being one very long line.
+    static func lines(widths: [CGFloat], available: CGFloat) -> [Line] {
+        let limit = available > 0 ? available : 800
+        var lines: [Line] = []
+        var start = 0, used: CGFloat = 0
+        for (i, w) in widths.enumerated() {
+            if i > start, used + spacing + w > limit {
+                lines.append(Line(indices: start..<i))
+                start = i
+                used = w
+            } else {
+                used = i == start ? w : used + spacing + w
+            }
+        }
+        if start < widths.count { lines.append(Line(indices: start..<widths.count)) }
+        return lines
+    }
+
+    public nonisolated static func == (l: Self, r: Self) -> Bool { l.props == r.props }
 }
 
 /// One chip. Leaf, pure.
 public struct StringChip: View, Equatable {
     public let props: StringChipProps
+
+    private static let textFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+    private static let offsetFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
+
+    /// The chip's width without building it: the wider of the offset label and the padded text.
+    static func width(_ props: StringChipProps) -> CGFloat {
+        let text = (props.text as NSString).size(withAttributes: [.font: textFont]).width + 16
+        let offset = (props.offset as NSString).size(withAttributes: [.font: offsetFont]).width
+        return ceil(max(text, offset)) + 1
+    }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -210,36 +260,63 @@ public struct ImportsOutline: View, Equatable {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PaneHeader(title: "Imports", detail: props.subtitle)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(props.libraries, id: \.path) { lib in
-                    Button { onToggle(lib.path) } label: {
-                        HStack(spacing: 8) {
-                            Text(lib.expanded ? "▼" : "▶").font(.system(size: 9)).foregroundStyle(Theme.textTertiary)
-                            Text(lib.path).font(Theme.Font.mono(12, .medium)).foregroundStyle(Theme.textPrimary)
-                            Text(lib.meta).font(Theme.Font.small).foregroundStyle(Theme.textTertiary)
-                        }
-                        .padding(.vertical, 3).padding(.horizontal, 6)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(lib.expanded ? "Collapse" : "Expand") \(lib.path)")
-                    if lib.expanded {
-                        ForEach(lib.symbols, id: \.name) { sym in
-                            HStack(spacing: 8) {
-                                Text(sym.name).font(Theme.Font.mono(12)).foregroundStyle(Theme.textPrimary)
-                                Text("bound in").foregroundStyle(Theme.textTertiary)
-                                Text(sym.got).font(Theme.Font.mono(12)).foregroundStyle(Theme.gotText)
-                                Text("called from").foregroundStyle(Theme.textTertiary)
-                                Text(sym.stub).font(Theme.Font.mono(12)).foregroundStyle(Theme.stubText)
-                            }
-                            .font(Theme.Font.small)
-                            .padding(EdgeInsets(top: 3, leading: 26, bottom: 3, trailing: 6))
-                        }
+            // Lazy over a flat list of rows: a library header, then its symbols when expanded. A big
+            // app imports thousands of symbols, and building them all at once stalled the window.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(rows) { row in
+                    switch row {
+                    case let .library(lib): libraryRow(lib)
+                    case let .symbol(_, _, sym): symbolRow(sym)
                     }
                 }
             }
             .padding(EdgeInsets(top: 8, leading: 12, bottom: 12, trailing: 12))
         }
+    }
+
+    enum Row: Identifiable {
+        case library(ImportLibraryProps)
+        case symbol(library: String, index: Int, ImportedSymbolProps)
+
+        var id: String {
+            switch self {
+            case let .library(lib): lib.path
+            case let .symbol(library, index, _): "\(library)#\(index)"
+            }
+        }
+    }
+
+    var rows: [Row] {
+        props.libraries.flatMap { lib -> [Row] in
+            [.library(lib)] + (lib.expanded ? lib.symbols.enumerated().map { .symbol(library: lib.path, index: $0, $1) } : [])
+        }
+    }
+
+    private func libraryRow(_ lib: ImportLibraryProps) -> some View {
+        Button { onToggle(lib.path) } label: {
+            HStack(spacing: 8) {
+                Text(lib.expanded ? "▼" : "▶").font(.system(size: 9)).foregroundStyle(Theme.textTertiary)
+                Text(lib.path).font(Theme.Font.mono(12, .medium)).foregroundStyle(Theme.textPrimary)
+                Text(lib.meta).font(Theme.Font.small).foregroundStyle(Theme.textTertiary)
+            }
+            .padding(.vertical, 3).padding(.horizontal, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(lib.expanded ? "Collapse" : "Expand") \(lib.path)")
+    }
+
+    private func symbolRow(_ sym: ImportedSymbolProps) -> some View {
+        HStack(spacing: 8) {
+            Text(sym.name).font(Theme.Font.mono(12)).foregroundStyle(Theme.textPrimary)
+            Text("bound in").foregroundStyle(Theme.textTertiary)
+            Text(sym.got).font(Theme.Font.mono(12)).foregroundStyle(Theme.gotText)
+            Text("called from").foregroundStyle(Theme.textTertiary)
+            Text(sym.stub).font(Theme.Font.mono(12)).foregroundStyle(Theme.stubText)
+        }
+        .lineLimit(1)
+        .font(Theme.Font.small)
+        .padding(EdgeInsets(top: 3, leading: 26, bottom: 3, trailing: 6))
     }
 
     public nonisolated static func == (l: Self, r: Self) -> Bool { l.props == r.props }
@@ -284,21 +361,43 @@ public struct FixupChainView: View, Equatable {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PaneHeader(title: "Chained Fixups", detail: props.subtitle)
-            ForEach(props.pages, id: \.self) { p in
-                WrapLayout(hSpacing: 24, vSpacing: 10) {
-                    Text(p.page).font(Theme.Font.mono(12)).foregroundStyle(Theme.fixupChipText)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(Theme.fixupChip))
-                    Text(p.format).foregroundStyle(Theme.textTertiary)
-                    Text(p.address).font(Theme.Font.mono(12))
-                    Text(p.raw).font(Theme.Font.mono(12)).foregroundStyle(Theme.textTertiary)
-                    Text(p.description).font(Theme.Font.mono(12))
+            // Lazy, one line per fixup: a binary can have thousands (the bridge caps them at 5,000),
+            // and building a wrapping layout for each one stalled the window for seconds.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(props.pages.enumerated()), id: \.offset) { _, p in
+                    FixupRow(props: p)
                 }
-                .font(Theme.Font.small)
-                .foregroundStyle(Theme.textPrimary)
-                .padding(EdgeInsets(top: 10, leading: 12, bottom: 12, trailing: 12))
             }
+            .padding(.vertical, 4)
         }
+    }
+
+    public nonisolated static func == (l: Self, r: Self) -> Bool { l.props == r.props }
+}
+
+/// One fixup as a single line of facts. Leaf, pure.
+struct FixupRow: View {
+    let props: FixupPageProps
+
+    var body: some View {
+        // Two lines: the fixed-width facts, then the bound target, which wraps rather than truncates.
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 24) {
+                Text(props.page).font(Theme.Font.mono(12)).foregroundStyle(Theme.fixupChipText)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Theme.fixupChip))
+                Text(props.format).foregroundStyle(Theme.textTertiary)
+                Text(props.address).font(Theme.Font.mono(12))
+                Text(props.raw).font(Theme.Font.mono(12)).foregroundStyle(Theme.textTertiary)
+            }
+            .lineLimit(1)
+            Text(props.description).font(Theme.Font.mono(12))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 8)
+        }
+        .font(Theme.Font.small)
+        .foregroundStyle(Theme.textPrimary)
+        .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
     }
 }
 
