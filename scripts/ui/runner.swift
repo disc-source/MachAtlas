@@ -170,6 +170,20 @@ final class Session {
         settle()
     }
 
+    /// Scroll-wheel events at a point; negative `lines` scrolls down.
+    func scroll(at p: CGPoint, lines: Int32, times: Int = 1) {
+        focus()
+        let src = CGEventSource(stateID: .hidSystemState)
+        CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        for _ in 0..<times {
+            CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)?
+                .post(tap: .cghidEventTap)
+            usleep(20_000)
+        }
+        settle()
+    }
+
     /// AXPress on any element (check boxes, rows), not only buttons.
     func axPress(_ n: Node) {
         AXUIElementPerformAction(n.el, kAXPressAction as CFString)

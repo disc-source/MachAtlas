@@ -61,6 +61,10 @@ public struct ByteMap: View, Equatable {
         self.onCellSize = onCellSize
     }
 
+    /// One width for every row's offset label, from the longest offset: past 0xFFFFF a fixed width
+    /// wrapped the labels onto two lines.
+    var offsetWidth: CGFloat { ByteMapRow.offsetWidth(characters: props.rows.map(\.offset.count).max() ?? 0) }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
@@ -78,7 +82,8 @@ public struct ByteMap: View, Equatable {
             ScrollView([.horizontal, .vertical]) {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(props.rows) { row in
-                        ByteMapRow(props: row, cellBytes: props.cellBytes, onSelectCell: onSelectCell).equatable()
+                        ByteMapRow(props: row, cellBytes: props.cellBytes, offsetWidth: offsetWidth,
+                                   onSelectCell: onSelectCell).equatable()
                     }
                 }
                 .padding(EdgeInsets(top: 12, leading: 12, bottom: 10, trailing: 12))
@@ -95,15 +100,25 @@ public struct ByteMap: View, Equatable {
 public struct ByteMapRow: View, Equatable {
     public let props: ByteMapRowProps
     public let cellBytes: Int
+    /// Width of the offset column, the same for every row of a map.
+    public let offsetWidth: CGFloat
     public let onSelectCell: Send<Int>
 
     static let cell: CGFloat = 14
     static let gap: CGFloat = 2
 
+    /// The offset column's width for labels of up to `characters` characters (11 pt monospaced),
+    /// never narrower than the 48 pt the column has always had.
+    public static func offsetWidth(characters: Int) -> CGFloat {
+        max(48, ceil(CGFloat(characters) * 6.7) + 2)
+    }
+
     public var body: some View {
         HStack(spacing: 10) {
             Text(props.offset).font(Theme.Font.mono(11)).foregroundStyle(Theme.textTertiary)
-                .frame(width: 48, alignment: .trailing)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(width: offsetWidth, alignment: .trailing)
             let width = CGFloat(32) * (Self.cell + Self.gap) - Self.gap
             Canvas { ctx, _ in
                 for (i, c) in props.cells.enumerated() {
@@ -123,7 +138,9 @@ public struct ByteMapRow: View, Equatable {
         }
     }
 
-    public nonisolated static func == (l: Self, r: Self) -> Bool { l.props == r.props && l.cellBytes == r.cellBytes }
+    public nonisolated static func == (l: Self, r: Self) -> Bool {
+        l.props == r.props && l.cellBytes == r.cellBytes && l.offsetWidth == r.offsetWidth
+    }
 }
 
 /// 64 B / 256 B / Entropy. Pure.

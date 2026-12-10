@@ -210,6 +210,28 @@ calcFlow("C5 Layout view", view: "layout") { s in
         check("map subtitle for \(label)", s.texts().contains { $0.hasPrefix("\(launch.arch) · \(grouped(launch.size)) B") })
         s.screenshot("C5-cells-\(action)")
     }
+    // Offset labels stay on one line however long the offsets get (0x100000 and up once wrapped).
+    let mapRows = { s.nodes().filter { $0.role == "AXUnknown" && $0.label.hasPrefix("Byte map row ") } }
+    if let first = mapRows().first {
+        s.wait(10) {
+            s.scroll(at: first.center, lines: -40, times: 5)
+            return mapRows().contains { $0.label.count >= "Byte map row 0x100000".count }
+        }
+        let texts = s.nodes().filter { $0.role == "AXStaticText" }
+        let labels = mapRows().compactMap { row -> (String, Node, Node)? in
+            let offset = String(row.label.dropFirst("Byte map row ".count))
+            return texts.first { $0.value == offset && abs($0.center.y - row.center.y) < 10 }.map { (offset, $0, row) }
+        }
+        let long = labels.filter { $0.0.count >= 8 }
+        check("map scrolled to offsets of 8+ characters (\(long.first?.0 ?? "none"))", !long.isEmpty)
+        let bad = labels.filter { $0.1.frame.height > 20 || $0.1.frame.maxX > $0.2.frame.minX }
+        check("offset labels on one line, clear of the cells", !labels.isEmpty && bad.isEmpty,
+              bad.prefix(3).map { "\($0.0) \(Int($0.1.frame.width))x\(Int($0.1.frame.height))" }.joined(separator: ", "))
+        s.screenshot("C5-long-offsets")
+    } else {
+        check("find byte map rows", false, "missing")
+    }
+
     // The segment table sits under the map, on screen however long the map is.
     for (i, seg) in launch.segments.enumerated() {
         guard let row = s.find(seg + ", ", role: "AXButton", prefix: true) else {
