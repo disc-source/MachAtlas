@@ -1,24 +1,88 @@
+<p align="center">
+  <img src="Assets/AppIcon.png" width="128" alt="MachAtlas icon">
+</p>
+
 # MachAtlas
 
-A native macOS (SwiftUI) structure viewer for Mach-O binaries. It has four views: Structure, Layout, Symbols and Signature. The Structure view includes a File Layout strip: the whole slice drawn as proportional regions, with a bracket under the segment that holds the selection; clicking a region jumps there. The Signature view decodes the SuperBlob and CodeDirectory and verifies every code page's SHA-256 (the only side effect, run by the store and fed back as actions).
+A native macOS app for exploring Mach-O binaries: executables, universal binaries, dylibs, bundles and object files. It maps every byte of a file, links each field to its bytes, and checks the code signature page by page.
 
-It opens real files through the sibling MachOParser package (executables, universal binaries, dylibs, bundles, object files; `.app` and `.framework` open their main executable). It starts on a welcome window with recent files; the built-in sample, the universal `hello` binary from the design, is under Help ▸ Open Sample Binary.
+## Features
 
-## Quick start
+- **Four views of one file.**
+  - **Structure:** the header, load commands, sections, dyld info, symbols and signature as an outline, with a field table and a hex view. Selecting a field highlights its bytes, and clicking a byte selects its field.
+  - **Layout:** segments and sections drawn to scale, with a byte map that can show entropy to reveal compressed, encrypted or padded areas.
+  - **Symbols:** imported, exported and local symbols, grouped by library and filterable.
+  - **Signature:** the code-signing SuperBlob and CodeDirectory, decoded. MachAtlas recomputes the SHA-256 of every code page in the background and shows which match.
+- **File layout strip.** The whole slice drawn as proportional regions (header, load commands, zero fill, sections, `__LINKEDIT`, signature). Click a region to jump to it.
+- **Real files, safely.** Files are memory-mapped and parsed off the main thread. `.app`, `.framework` and other bundles open their main executable. Damaged or unusual files still open, with the problems listed in a banner.
+- **Universal binaries.** Switch slices from the sidebar. When you open one from the welcome window, MachAtlas asks which slice to inspect, or opens the one that matches your Mac.
+- **Welcome window.** Drop a file, choose one, open an app from /Applications, or type a path, and get back to recent files quickly.
+- **A Mac app.** SwiftUI, light and dark mode, drag and drop, back/forward history, and keyboard shortcuts for nearly everything.
+
+## Requirements
+
+- macOS 14 or later
+- Swift 6 (Xcode, or the Command Line Tools alone)
+- [MachOParser](https://github.com/disc-source/MachOParser), checked out next to this repository
+
+## Getting started
 
 ```bash
-swift run MachAtlas                        # launch (opens the welcome window)
+git clone https://github.com/disc-source/MachOParser.git
+git clone https://github.com/disc-source/MachAtlas.git
+cd MachAtlas
+swift run MachAtlas
+```
+
+`Package.swift` refers to the parser as `../MachOParser`, so both folders must sit side by side.
+
+To build an app you can keep in /Applications:
+
+```bash
+scripts/package_app.sh   # writes dist/MachAtlas.app and dist/MachAtlas-macos-arm64.zip
+```
+
+## Usage
+
+Open a file from the welcome window, with File ▸ Open (⌘O), or by dropping it on any window. Help ▸ Open Sample Binary shows the built-in universal `hello` binary.
+
+| Shortcut | Action |
+|---|---|
+| ⌘O | Open a file |
+| ⇧⌘A | Open an app from /Applications |
+| ⇧⌘G | Go to a typed or pasted path |
+| ⇧⌘1 | Show the welcome window |
+| ⌘1 – ⌘4 | Structure, Layout, Symbols, Signature |
+| ⌘[ / ⌘] | Back / Forward |
+| ⌃⌘S | Show or hide the structure sidebar |
+| ⌥⌘I | Show or hide the inspector |
+
+Launch options, mainly for scripting and screenshots:
+
+```bash
 swift run MachAtlas --open /usr/lib/dyld   # open a file directly
 swift run MachAtlas --sample               # open the sample binary, skipping the welcome window
 swift run MachAtlas --view layout          # sample in layout | symbols | signature
-scripts/test.sh                # Swift Testing suites (works with Command Line Tools only)
-scripts/ui_flows.sh            # drive the real app through every click (needs Accessibility); see UI_FLOWS.md
-scripts/make_icon.sh           # render the icon to Assets/AppIcon.icns (from AppIconArt)
-scripts/package_app.sh         # dist/MachAtlas.app + zip
-open Package.swift             # Xcode
 ```
 
-Set `MACH_TRACE_ACTIONS=1` to log every dispatched action to stderr.
+Pass `--sample` on its own. AppKit reads `-key value` pairs from the command line, so `--sample --view layout` makes it treat `layout` as a document to open, and no window appears.
+
+## Development
+
+```bash
+scripts/test.sh        # unit tests (Swift Testing; works with the Command Line Tools alone)
+scripts/ui_flows.sh    # drive the real app through every flow (needs Accessibility permission)
+scripts/make_icon.sh   # render the icon to Assets/AppIcon.icns and Assets/AppIcon.png
+open Package.swift     # open in Xcode
+```
+
+- **UI flows.** `scripts/ui_flows.sh` launches the app and clicks through it with the Accessibility API, checking both the actions it logs and what appears on screen. `FLOWS_ONLY=F12,F13,F14 .build/ui-flows` runs selected flows. [UI_FLOWS.md](UI_FLOWS.md) describes every flow.
+- **The icon** is drawn in code by `AppIconArt` (`Sources/MachOUI/Theme/AppIconArt.swift`). Edit it there and run `scripts/make_icon.sh`; `package_app.sh` copies the `.icns` into the app.
+
+| Environment variable | Effect |
+|---|---|
+| `MACH_TRACE_ACTIONS=1` | Log every dispatched action, and every welcome-window event, to stderr. |
+| `MACH_DEFAULTS_SUITE=<name>` | Keep settings and recent files in a separate defaults domain (the UI flows use this). |
 
 ## Architecture
 
@@ -34,9 +98,10 @@ ExplorerState (one struct) ──┘                                            
 
 | Module | Contents |
 |---|---|
-| `MachOCore` | Immutable `Sendable` models (`MachOFile`, `Slice`, `LoadCommand`, `Segment`, `Section`, `Symbol`, …), `Fmt`, `MachOFileSource`, and the `SampleHello` fixture. The fixture writes real bytes through `ByteWriter`, so the field list and the hex always agree. No UI. |
-| `MachOUI` | `Theme` tokens, `ExplorerState` / `ExplorerAction` / `ExplorerReducer` / `ExplorerStore`, `Selectors/`, `Components/`, `Screens/`, `ExplorerWindow`. |
-| `Mach` | The app: the window scene and menu commands (⌘1–4 views, ⌘[ ⌘] history, ⌃⌘S sidebar, ⌥⌘I inspector). |
+| `MachOCore` | Immutable `Sendable` models (`MachOFile`, `Slice`, `LoadCommand`, `Segment`, `Section`, `Symbol`, …), `Fmt`, `MachOFileSource`, `SignatureVerifier` and the `SampleHello` fixture. The fixture writes real bytes through `ByteWriter`, so the field list and the hex always agree. No UI. |
+| `MachOUI` | `Theme` tokens and the `AppIconArt` icon, `ExplorerState` / `ExplorerAction` / `ExplorerReducer` / `ExplorerStore`, `Selectors/`, `Components/`, `Screens/`, `ExplorerWindow`, and `Welcome/` (the welcome screen, `RecentFilesStore`, the slice chooser). |
+| `MachOBridge` | The only module that sees MachOParser. `ParserFileSource` loads a file and `MachOFileMapper` maps the parser's 1:1 structures onto `MachOCore` models; `FilePeek` reads just the fat header to list a file's slices. |
+| `MachAtlas` | The app: the welcome and explorer window scenes, open panels, launch options and menu commands. |
 
 ### Rules
 
