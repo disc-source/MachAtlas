@@ -172,40 +172,78 @@ public struct PageStrip: View, Equatable {
         self.onSelect = onSelect
     }
 
+    @State private var available: CGFloat = 0
+
+    static let spacing: CGFloat = 2
+
+    /// Narrowest page button that still shows its number: binaries with hundreds of pages
+    /// otherwise squeezed each button to a few points, unreadable and hard to click.
+    static func minCellWidth(pageCount: Int) -> CGFloat {
+        max(18, CGFloat(String(max(0, pageCount - 1)).count) * 6.6 + 8)
+    }
+
+    /// The strip fills the pane when the pages fit, and grows past it (scrolling) when they do not.
+    static func contentWidth(pageCount: Int, available: CGFloat) -> CGFloat {
+        let needed = CGFloat(pageCount) * (minCellWidth(pageCount: pageCount) + spacing) - spacing
+        return max(available, needed)
+    }
+
     public var body: some View {
+        let cell = Self.minCellWidth(pageCount: props.pages.count)
+        let width = Self.contentWidth(pageCount: props.pages.count, available: available)
+        let selected = props.pages.first(where: \.selected)?.index
         VStack(spacing: 0) {
             PaneHeader(title: "Page Hashes", detail: props.detail)
-            VStack(spacing: 4) {
-                WeightedHStack(weights: props.pages.map { CGFloat($0.size) }, minWidths: [], spacing: 2) {
-                    ForEach(props.pages, id: \.index) { page in
-                        Button { onSelect(page.index) } label: {
-                            Text("\(page.index)")
-                                .font(Theme.Font.mono(10.5))
-                                .foregroundStyle(page.selected ? Theme.onAccent : Theme.textPrimary)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(RoundedRectangle(cornerRadius: 4)
-                                    .fill(page.selected ? Theme.accent : Theme.pageTint(page.kind)))
-                                .contentShape(Rectangle())
+            ScrollViewReader { proxy in
+                // Pages and segment bands scroll together, so the bands stay under their pages.
+                ScrollView(.horizontal) {
+                    VStack(spacing: 4) {
+                        WeightedHStack(weights: props.pages.map { CGFloat($0.size) },
+                                       minWidths: props.pages.map { _ in cell }, spacing: Self.spacing) {
+                            ForEach(props.pages, id: \.index) { page in
+                                Button { onSelect(page.index) } label: {
+                                    Text("\(page.index)")
+                                        .font(Theme.Font.mono(10.5))
+                                        .foregroundStyle(page.selected ? Theme.onAccent : Theme.textPrimary)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .background(RoundedRectangle(cornerRadius: 4)
+                                            .fill(page.selected ? Theme.accent : Theme.pageTint(page.kind)))
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .frame(height: 22)
+                                .id(page.index)
+                                .accessibilityLabel("Page \(page.index)")
+                                .accessibilityAddTraits(page.selected ? .isSelected : [])
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .frame(height: 22)
-                        .accessibilityLabel("Page \(page.index)")
-                        .accessibilityAddTraits(page.selected ? .isSelected : [])
+                        .frame(width: width, height: 22)
+                        WeightedHStack(weights: props.bands.map { CGFloat($0.size) },
+                                       minWidths: props.bands.map { _ in 104 }, spacing: Self.spacing) {
+                            ForEach(Array(props.bands.enumerated()), id: \.offset) { _, band in
+                                Text(band.label)
+                                    .font(Theme.Font.mono(10.5))
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .padding(.top, 2)
+                                    .padding(.trailing, 6)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .overlay(alignment: .top) { Theme.region(band.kind).frame(height: 1.5) }
+                                    // A band only a few pages wide truncates its caption; hover shows it whole.
+                                    .help(band.label)
+                            }
+                        }
+                        .frame(width: width)
                     }
+                    .padding(.bottom, width > available ? 8 : 0) // room for the scroller
                 }
-                .frame(height: 22)
-                WeightedHStack(weights: props.bands.map { CGFloat($0.size) },
-                               minWidths: props.bands.map { _ in 104 }, spacing: 2) {
-                    ForEach(Array(props.bands.enumerated()), id: \.offset) { _, band in
-                        Text(band.label)
-                            .font(Theme.Font.mono(10.5))
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .padding(.top, 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .overlay(alignment: .top) { Theme.region(band.kind).frame(height: 1.5) }
-                    }
+                .scrollIndicators(width > available ? .visible : .hidden)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
+                // A page picked elsewhere (hash table, sidebar) is brought into view.
+                .onChange(of: selected) { _, page in
+                    guard let page else { return }
+                    withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(page, anchor: .center) }
                 }
             }
             .padding(EdgeInsets(top: 10, leading: 12, bottom: 6, trailing: 12))
