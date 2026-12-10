@@ -366,12 +366,38 @@ public struct SliceSummary: View, Equatable {
 }
 
 /// Dependent libraries and the loader. Pure.
+///
+/// Not the shared 96 pt label column: dylib names are the content here, and in that column long
+/// ones (`libswiftUniformTypeIdentifiers`) wrapped mid-word. The name takes the free width on one
+/// line, cut in the middle so both ends stay readable; the version keeps its full width at the right.
 public struct LibraryList: View, Equatable {
     public let props: KeyValueGroupProps
 
     public init(props: KeyValueGroupProps) { self.props = props }
 
-    public var body: some View { KeyValueGroup(props: props) }
+    public var body: some View {
+        InspectorGroup(props.title, isLast: props.isLast) {
+            ForEach(Array(props.rows.enumerated()), id: \.offset) { _, kv in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(kv.label)
+                        .font(Theme.Font.small)
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help(kv.label)
+                    Text(kv.value)
+                        .font(Theme.Font.mono(12))
+                        .foregroundStyle(kv.tone.color)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .textSelection(.enabled)
+                }
+                .padding(.vertical, 3)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
 }
 
 /// Shared renderer for key/value inspector groups.
