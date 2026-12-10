@@ -36,7 +36,8 @@ public final class ExplorerStore {
     /// hashing starts: automatically the first time a slice's Signature window is shown, and again
     /// on `.verifySignature` (the verdict badge).
     private func runEffects(after action: ExplorerAction?) {
-        if state.view == .signature, state.pageChecks[state.sliceIdx] == nil {
+        if state.view == .signature, state.pageChecks[state.sliceIdx] == nil,
+           slice.codeSignature.codeDirectory.nCodeSlots > 0 {
             send(.verifySignature)
             return
         }

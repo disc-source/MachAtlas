@@ -6,12 +6,16 @@ public struct MachOFile: Hashable, Sendable {
     public let fileSize: Int
     public let fat: FatHeader?
     public let slices: [Slice]
+    /// Problems found while reading the file that did not stop it from loading (truncated tables,
+    /// slices that could not be shown, …).
+    public let warnings: [String]
 
-    public init(name: String, fileSize: Int, fat: FatHeader?, slices: [Slice]) {
+    public init(name: String, fileSize: Int, fat: FatHeader?, slices: [Slice], warnings: [String] = []) {
         self.name = name
         self.fileSize = fileSize
         self.fat = fat
         self.slices = slices
+        self.warnings = warnings
     }
 
     public var isUniversal: Bool { fat != nil }
@@ -60,13 +64,14 @@ public struct Slice: Hashable, Sendable {
     public let exportsTrie: ExportTrieNode
     /// Every byte range with a known meaning, sorted by start.
     public let regions: [Region]
-    public let bytes: [UInt8]
+    /// The slice's bytes, shared with the loaded file.
+    public let bytes: ByteBuffer
 
     public init(cpu: CPUType, fileOffset: Int, header: MachHeader, loadCommands: [LoadCommand],
                 segments: [Segment], symbols: [Symbol], stringTable: StringTable, indirectSymbols: [Int],
                 dylibs: [Dylib], dylinker: String, entryPoint: UInt64, platform: String,
                 dyldInfoBlobs: [LinkeditBlob], codeSignature: CodeSignature, chainedFixups: ChainedFixups,
-                exportsTrie: ExportTrieNode, regions: [Region], bytes: [UInt8]) {
+                exportsTrie: ExportTrieNode, regions: [Region], bytes: ByteBuffer) {
         self.cpu = cpu
         self.fileOffset = fileOffset
         self.header = header
@@ -114,9 +119,11 @@ public struct MachHeader: Hashable, Sendable {
     public let sizeofcmds: Int
     public let flags: [String]
     public let fields: [FieldDescriptor]
+    /// Size of the header: 32 for `mach_header_64`, 28 for `mach_header`.
+    public let size: Int
 
     public init(magic: UInt32, magicName: String, cpuSubtypeName: String, fileType: String,
-                ncmds: Int, sizeofcmds: Int, flags: [String], fields: [FieldDescriptor]) {
+                ncmds: Int, sizeofcmds: Int, flags: [String], fields: [FieldDescriptor], size: Int = MachHeader.size) {
         self.magic = magic
         self.magicName = magicName
         self.cpuSubtypeName = cpuSubtypeName
@@ -125,7 +132,13 @@ public struct MachHeader: Hashable, Sendable {
         self.sizeofcmds = sizeofcmds
         self.flags = flags
         self.fields = fields
+        self.size = size
     }
 
+    /// Size of a `mach_header_64`.
     public static let size = 32
+
+    public var is64Bit: Bool { size == MachHeader.size }
+    /// C struct name of the header.
+    public var structName: String { is64Bit ? "mach_header_64" : "mach_header" }
 }

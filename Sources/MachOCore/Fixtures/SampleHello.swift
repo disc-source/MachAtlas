@@ -301,7 +301,7 @@ public enum SampleHello {
             Region(label: "Chained fixups", range: fixupsOff..<(fixupsOff + fixupsSize), kind: .linkedit),
             Region(label: "Exports trie", range: exportsOff..<(exportsOff + exportsSize), kind: .linkedit),
             Region(label: "Function starts", range: fstartsOff..<(fstartsOff + fstartsSize), kind: .linkedit),
-            Region(label: "Symbol table", range: symOff..<(symOff + nsyms * Symbol.entrySize), kind: .linkedit),
+            Region(label: "Symbol table", range: symOff..<(symOff + nsyms * Symbol.entrySize64), kind: .linkedit),
             Region(label: "Indirect symbols", range: indirectOff..<(indirectOff + 8), kind: .linkedit),
             Region(label: "String table", range: strOff..<(strOff + strSize), kind: .linkedit),
             Region(label: "Code signature", range: sigOff..<size, kind: .codeSignature)
@@ -328,7 +328,7 @@ public enum SampleHello {
                                     compatibilityVersion: "1.0.0")],
                      dylinker: "/usr/lib/dyld", entryPoint: textAddr, platform: "macOS 14.0 · SDK 15.2",
                      dyldInfoBlobs: dyldInfo, codeSignature: signature, chainedFixups: fixups, exportsTrie: trie,
-                     regions: regions, bytes: w.bytes)
+                     regions: regions, bytes: ByteBuffer(w.bytes))
     }
 
     // MARK: - Code signature

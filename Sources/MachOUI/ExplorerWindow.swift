@@ -40,6 +40,23 @@ public struct ExplorerWindow: View {
     /// Runs the selectors for the active view and lays out main + inspector + status bar.
     @ViewBuilder
     private func content(_ file: MachOFile, _ state: ExplorerState, _ send: Send<ExplorerAction>) -> some View {
+        if let message = ChromeSelectors.unavailableMessage(file, state) {
+            frame(status: StatusBarProps(items: [StatusItem(file.slices[state.sliceIdx].cpu.name)],
+                                         trailing: state.view.title),
+                  inspectorOpen: false) {
+                EmptyMessage(message)
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } inspector: {
+                EmptyView()
+            }
+        } else {
+            screen(file, state, send)
+        }
+    }
+
+    @ViewBuilder
+    private func screen(_ file: MachOFile, _ state: ExplorerState, _ send: Send<ExplorerAction>) -> some View {
         switch state.view {
         case .structure:
             let props = StructureSelectors.screen(file, state)

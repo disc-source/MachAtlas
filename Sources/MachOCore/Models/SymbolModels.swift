@@ -21,11 +21,13 @@ public struct Symbol: Hashable, Sendable, Identifiable {
     public let libraryOrdinal: Int?
     /// File offset of this `nlist_64` entry.
     public let entryOffset: Int
+    /// Size of the entry: 16 for `nlist_64`, 12 for `nlist`.
+    public let entrySize: Int
     public let fields: [FieldDescriptor]
 
     public init(id: Int, name: String, nType: UInt8, nSect: UInt8, nDesc: UInt16, nValue: UInt64,
                 nStrx: Int, visibility: SymbolVisibility, libraryOrdinal: Int?, entryOffset: Int,
-                fields: [FieldDescriptor]) {
+                entrySize: Int = Symbol.entrySize64, fields: [FieldDescriptor]) {
         self.id = id
         self.name = name
         self.nType = nType
@@ -36,10 +38,13 @@ public struct Symbol: Hashable, Sendable, Identifiable {
         self.visibility = visibility
         self.libraryOrdinal = libraryOrdinal
         self.entryOffset = entryOffset
+        self.entrySize = entrySize
         self.fields = fields
     }
 
-    public static let entrySize = 16
+    /// Size of an `nlist_64` entry.
+    public static let entrySize64 = 16
+    public var entryRange: Range<Int> { entryOffset..<(entryOffset + entrySize) }
 
     /// `N_SECT | N_EXT` style decoding of `n_type`.
     public var typeDescription: String {

@@ -25,12 +25,12 @@ public enum NodeResolver {
     }
 
     public static func resolve(_ id: NodeID, in s: Slice) -> NodeDetail {
-        let lcRange = MachHeader.size..<(MachHeader.size + s.header.sizeofcmds)
+        let lcRange = s.header.size..<(s.header.size + s.header.sizeofcmds)
         switch id {
         case .header:
-            return NodeDetail(title: "Mach Header", groupTitle: nil, tag: .header, range: 0..<MachHeader.size,
+            return NodeDetail(title: "Mach Header", groupTitle: nil, tag: .header, range: 0..<s.header.size,
                               fields: s.header.fields,
-                              tints: [Region(label: "", range: 0..<MachHeader.size, kind: .textSection)],
+                              tints: [Region(label: "", range: 0..<s.header.size, kind: .textSection)],
                               sections: [], segment: nil, emptyMessage: nil)
 
         case .loadCommandsGroup:
@@ -43,7 +43,7 @@ public enum NodeResolver {
             let title = c.detail.map { "\(c.kind.name) (\($0))" } ?? c.kind.name
             var tints = [Region(label: "", range: c.range, kind: .loadCommands)]
             tints += (seg?.sections ?? []).map {
-                Region(label: $0.name, range: $0.headerOffset..<($0.headerOffset + Section.headerSize), kind: .textSection)
+                Region(label: $0.name, range: $0.headerRange, kind: .textSection)
             }
             return NodeDetail(title: title, groupTitle: "Load Commands", tag: .loadCommands, range: c.range,
                               fields: c.fields, tints: tints, sections: seg?.sections ?? [], segment: seg,
@@ -51,13 +51,14 @@ public enum NodeResolver {
 
         case .sectionsGroup:
             let first = s.sections.first
-            let range = first.map { $0.headerOffset..<($0.headerOffset + Section.headerSize) } ?? lcRange
+            let range = first?.headerRange ?? lcRange
+            let header = s.header.is64Bit ? "section_64" : "section"
             return group("Sections", tag: .textSection, range: range,
-                         message: "\(s.sections.count) sections. Select one to decode its section_64 header.")
+                         message: "\(s.sections.count) sections. Select one to decode its \(header) header.")
 
         case .section(let i):
             let sec = s.sections[i]
-            let range = sec.headerOffset..<(sec.headerOffset + Section.headerSize)
+            let range = sec.headerRange
             return NodeDetail(title: "\(sec.segmentName),\(sec.name)", groupTitle: "Sections", tag: .textSection,
                               range: range, fields: sec.fields,
                               tints: [Region(label: "", range: range, kind: .textSection)],
@@ -75,12 +76,13 @@ public enum NodeResolver {
 
         case .symbolsGroup:
             let lo = s.symbols.first?.entryOffset ?? 0
-            return group("Symbols", tag: .linkedit, range: lo..<(lo + s.symbols.count * Symbol.entrySize),
+            let hi = s.symbols.last?.entryRange.upperBound ?? lo
+            return group("Symbols", tag: .linkedit, range: lo..<hi,
                          message: "\(s.symbols.count) symbols. Open the Symbols view for the full table.")
 
         case .symbol(let i):
             let sym = s.symbols[i]
-            let range = sym.entryOffset..<(sym.entryOffset + Symbol.entrySize)
+            let range = sym.entryRange
             return NodeDetail(title: sym.name, groupTitle: "Symbols", tag: .linkedit, range: range,
                               fields: sym.fields, tints: [Region(label: "", range: range, kind: .loadCommands)],
                               sections: [], segment: nil, emptyMessage: nil)
@@ -100,11 +102,11 @@ public enum NodeResolver {
 
     /// The most specific outline node whose bytes contain `offset` (FileLayoutStrip jumps).
     public static func node(atOffset offset: Int, in s: Slice) -> NodeID {
-        if offset < MachHeader.size { return .header }
+        if offset < s.header.size { return .header }
         if let c = s.loadCommands.first(where: { $0.range.contains(offset) }) { return .loadCommand(c.id) }
         if let i = s.sections.firstIndex(where: { $0.fileRange.contains(offset) }) { return .section(i) }
         if let i = s.dyldInfoBlobs.firstIndex(where: { $0.range.contains(offset) }) { return .dyldInfo(i) }
-        if let sym = s.symbols.first(where: { ($0.entryOffset..<($0.entryOffset + Symbol.entrySize)).contains(offset) }) {
+        if let sym = s.symbols.first(where: { $0.entryRange.contains(offset) }) {
             return .symbol(sym.id)
         }
         let sig = s.codeSignature

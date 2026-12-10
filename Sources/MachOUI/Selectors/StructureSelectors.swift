@@ -51,7 +51,7 @@ public enum StructureSelectors {
     static func stripRegions(_ s: Slice) -> [StripRegion] {
         func coarse(_ r: Region) -> (key: String, label: String, kind: RegionKind, accent: RegionKind?) {
             switch r.kind {
-            case .header: return ("header", "mach_header_64", .header, nil)
+            case .header: return ("header", s.header.structName, .header, nil)
             case .loadCommands: return ("lc", "Load commands", .loadCommands, nil)
             case .textPadding, .zeroFill: return ("pad", "Zero fill", .textPadding, nil)
             case .textSection: return ("text", "__TEXT sections", .textSection, nil)

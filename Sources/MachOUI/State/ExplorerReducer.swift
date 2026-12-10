@@ -46,9 +46,9 @@ public enum ExplorerReducer {
             push(&state)
             state.sliceIdx = i
             let s = file.slices[i]
-            state.segIdx = min(state.segIdx, s.segments.count - 1)
-            state.symIdx = min(state.symIdx, s.symbols.count - 1)
-            state.pageIdx = min(state.pageIdx, s.codeSignature.codeDirectory.nCodeSlots - 1)
+            state.segIdx = max(0, min(state.segIdx, s.segments.count - 1))
+            state.symIdx = max(0, min(state.symIdx, s.symbols.count - 1))
+            state.pageIdx = max(0, min(state.pageIdx, s.codeSignature.codeDirectory.nCodeSlots - 1))
             state.slotIdx = nil
             if !exists(state.nodeID, in: s) { state.nodeID = .header }
             state.fieldIdx = min(state.fieldIdx, max(0, fieldCount(state.nodeID, in: s) - 1))

@@ -35,7 +35,7 @@ struct CodeSignatureTests {
         #expect(be32(arm, cd.fileOffset) == 0xFADE_0C02)
         #expect(Array(arm.bytes[(cd.fileOffset + cd.hashOffset)..<(cd.fileOffset + cd.hashOffset + 32)]) == cd.pageHashes[0])
         #expect(cd.cdHash.count == 20)
-        #expect(cd.cdHash == Array(SignatureVerifier.sha256(arm.bytes[cd.fileOffset..<(cd.fileOffset + cd.length)]).prefix(20)))
+        #expect(cd.cdHash == Array(SignatureVerifier.sha256(arm.bytes.data(cd.fileOffset..<(cd.fileOffset + cd.length))).prefix(20)))
     }
 
     @Test(arguments: [0, 1])
@@ -48,14 +48,14 @@ struct CodeSignatureTests {
 
     @Test func tamperedPageIsAMismatch() {
         let s = arm
-        var bytes = s.bytes
+        var bytes = Array(s.bytes)
         bytes[0x3F58] ^= 0xFF   // flip a byte of __text (page 3)
         let tampered = Slice(cpu: s.cpu, fileOffset: s.fileOffset, header: s.header, loadCommands: s.loadCommands,
                              segments: s.segments, symbols: s.symbols, stringTable: s.stringTable,
                              indirectSymbols: s.indirectSymbols, dylibs: s.dylibs, dylinker: s.dylinker,
                              entryPoint: s.entryPoint, platform: s.platform, dyldInfoBlobs: s.dyldInfoBlobs,
                              codeSignature: s.codeSignature, chainedFixups: s.chainedFixups,
-                             exportsTrie: s.exportsTrie, regions: s.regions, bytes: bytes)
+                             exportsTrie: s.exportsTrie, regions: s.regions, bytes: ByteBuffer(bytes))
         #expect(SignatureVerifier.check(tampered, page: 3) == .mismatch)
         #expect(SignatureVerifier.check(tampered, page: 2) == .match)
         #expect(SignatureVerifier.check(tampered, page: 99) == .mismatch)

@@ -144,4 +144,18 @@ public struct CodeSignature: Hashable, Sendable {
     }
 
     public var padding: Int { size - length }
+
+    /// Whether the slice has an `LC_CODE_SIGNATURE` at all.
+    public var isPresent: Bool { size > 0 }
+
+    /// The value for a slice without a code signature.
+    public static let unsigned = CodeSignature(
+        kind: "unsigned", kindDescription: "Not signed", signer: "none", offset: 0, size: 0, magic: 0,
+        length: 0, count: 0, slots: [],
+        codeDirectory: CodeDirectory(
+            fileOffset: 0, superBlobOffset: 0, length: 0, version: 0, flags: 0, flagNames: [], hashOffset: 0,
+            identOffset: 0, identifier: "", teamID: nil, nSpecialSlots: 0, nCodeSlots: 0, codeLimit: 0,
+            hashSize: 0, hashType: 0, pageSizeLog2: 0, execSegBase: 0, execSegLimit: 0, execSegFlags: 0,
+            execSegFlagNames: [], pageHashes: [], cdHash: []),
+        blobs: [])
 }

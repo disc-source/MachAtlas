@@ -92,10 +92,26 @@ public struct ExplorerState: Hashable, Sendable {
     /// Page verification results per slice; nil until verification has started for that slice.
     public var pageChecks: [Int: [PageCheck]] = [:]
 
-    /// Initial state matching the design's screens: last slice, `__TEXT` selected, Segment Name field.
+    /// Initial state matching the design's screens: last slice, the `__TEXT` segment command with
+    /// its Segment Name field and, in the Symbols view, the first imported symbol (it shows a binding),
+    /// else `_main`. Files without those fall back to the header and the first entry of each table.
     public init(file: MachOFile) {
         sliceIdx = max(0, file.slices.count - 1)
         expandedLibraries = Set(file.slices.flatMap(\.dylibs).map(\.path))
+        guard file.slices.indices.contains(sliceIdx) else { return }
+        let s = file.slices[sliceIdx]
+        if let i = s.segments.firstIndex(where: { $0.name == "__TEXT" }) {
+            segIdx = i
+            nodeID = .loadCommand(s.segments[i].loadCommandIndex)
+            // `segname` follows `cmd` and `cmdsize`.
+            fieldIdx = min(2, max(0, s.loadCommands[s.segments[i].loadCommandIndex].fields.count - 1))
+        } else {
+            segIdx = 0
+            nodeID = .header
+            fieldIdx = 0
+        }
+        symIdx = s.symbols.firstIndex { $0.visibility == .imported }
+            ?? s.symbols.firstIndex { $0.name == "_main" } ?? 0
     }
 
     var location: NavLocation {

@@ -15,26 +15,56 @@ public struct VMProt: OptionSet, Hashable, Sendable {
     }
 }
 
-/// CPU architecture of a slice.
-public enum CPUType: Hashable, Sendable {
-    case arm64
-    case x86_64
+/// CPU architecture of a slice: the `cputype` / `cpusubtype` pair from the header and its display name.
+public struct CPUType: Hashable, Sendable {
+    /// `cputype` (`cpu_type_t`).
+    public let type: Int32
+    /// `cpusubtype` with the capability bits masked off.
+    public let subtype: Int32
+    /// Name shown in the sidebar and toolbar, e.g. `arm64e`.
+    public let name: String
 
-    /// Name shown in the sidebar and toolbar.
-    public var name: String {
-        switch self {
-        case .arm64: "arm64"
-        case .x86_64: "x86_64"
-        }
+    public init(type: Int32, subtype: Int32, name: String) {
+        self.type = type
+        self.subtype = subtype
+        self.name = name
     }
+
+    public static let arm64 = CPUType(type: 0x0100_000C, subtype: 0, name: "arm64")
+    public static let x86_64 = CPUType(type: 0x0100_0007, subtype: 3, name: "x86_64")
 
     /// `cputype` field value.
-    public var rawValue: UInt32 {
-        switch self {
-        case .arm64: 0x0100_000C
-        case .x86_64: 0x0100_0007
-        }
+    public var rawValue: UInt32 { UInt32(bitPattern: type) }
+}
+
+/// The bytes of a slice. Shares its storage (usually a memory-mapped file) instead of copying it,
+/// and compares by identity: two buffers are equal when they are views of the same load.
+public struct ByteBuffer: RandomAccessCollection, Hashable, Sendable {
+    private final class Token: Sendable {}
+
+    /// May be a slice of a larger `Data` (one architecture of a fat file); indices are rebased so
+    /// that the buffer always counts from zero.
+    private let storage: Data
+    private let token: Token
+
+    public init(_ data: Data) {
+        storage = data
+        token = Token()
     }
+
+    public init(_ bytes: [UInt8]) { self.init(Data(bytes)) }
+
+    public var startIndex: Int { 0 }
+    public var endIndex: Int { storage.count }
+    public subscript(i: Int) -> UInt8 { storage[storage.startIndex + i] }
+
+    /// The bytes in `range`, sharing storage.
+    public func data(_ range: Range<Int>) -> Data {
+        storage[(storage.startIndex + range.lowerBound)..<(storage.startIndex + range.upperBound)]
+    }
+
+    public static func == (a: ByteBuffer, b: ByteBuffer) -> Bool { a.token === b.token }
+    public func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(token)) }
 }
 
 /// The kind of byte range a region of the file belongs to. Drives the colour tags across all views.

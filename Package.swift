@@ -9,7 +9,12 @@ let package = Package(
     products: [
         .library(name: "MachOCore", targets: ["MachOCore"]),
         .library(name: "MachOUI", targets: ["MachOUI"]),
+        .library(name: "MachOBridge", targets: ["MachOBridge"]),
         .executable(name: "Mach", targets: ["Mach"])
+    ],
+    dependencies: [
+        // The byte-level parser, a sibling checkout.
+        .package(path: "../MachOParser")
     ],
     targets: [
         // Immutable Mach-O models, formatting helpers and the sample `hello` fixture. No UI.
@@ -25,10 +30,18 @@ let package = Package(
             path: "Sources/MachOUI"
         ),
 
+        // Maps MachOParser's 1:1 C structures onto the explorer's view models. The only target that
+        // sees the parser; MachOCore and MachOUI stay independent of it.
+        .target(
+            name: "MachOBridge",
+            dependencies: ["MachOCore", .product(name: "MachOParser", package: "MachOParser")],
+            path: "Sources/MachOBridge"
+        ),
+
         // Thin app target: window scene, menu commands.
         .executableTarget(
             name: "Mach",
-            dependencies: ["MachOCore", "MachOUI"],
+            dependencies: ["MachOCore", "MachOUI", "MachOBridge"],
             path: "Sources/Mach"
         ),
 
@@ -42,6 +55,11 @@ let package = Package(
             name: "MachOUITests",
             dependencies: ["MachOCore", "MachOUI"],
             path: "Tests/MachOUITests"
+        ),
+        .testTarget(
+            name: "MachOBridgeTests",
+            dependencies: ["MachOCore", "MachOUI", "MachOBridge"],
+            path: "Tests/MachOBridgeTests"
         )
     ]
 )

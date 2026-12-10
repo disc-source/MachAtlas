@@ -1,51 +1,36 @@
 import Foundation
 
-/// The load command types the explorer understands (`cmd` values from `<mach-o/loader.h>`).
-public enum LoadCommandKind: UInt32, Hashable, Sendable, CaseIterable {
-    case segment64 = 0x19
-    case symtab = 0x2
-    case dysymtab = 0xB
-    case loadDylib = 0xC
-    case idDylib = 0xD
-    case loadDylinker = 0xE
-    case uuid = 0x1B
-    case codeSignature = 0x1D
-    case functionStarts = 0x26
-    case dataInCode = 0x29
-    case sourceVersion = 0x2A
-    case encryptionInfo64 = 0x2C
-    case buildVersion = 0x32
-    case loadWeakDylib = 0x8000_0018
-    case rpath = 0x8000_001C
-    case dyldInfoOnly = 0x8000_0022
-    case main = 0x8000_0028
-    case dyldExportsTrie = 0x8000_0033
-    case dyldChainedFixups = 0x8000_0034
-
+/// A load command type: its `cmd` value from `<mach-o/loader.h>` and `LC_*` name. Open-ended: a
+/// parser can describe commands this file has no constant for.
+public struct LoadCommandKind: Hashable, Sendable {
+    public let rawValue: UInt32
     /// `LC_*` constant name.
-    public var name: String {
-        switch self {
-        case .segment64: "LC_SEGMENT_64"
-        case .symtab: "LC_SYMTAB"
-        case .dysymtab: "LC_DYSYMTAB"
-        case .loadDylib: "LC_LOAD_DYLIB"
-        case .idDylib: "LC_ID_DYLIB"
-        case .loadDylinker: "LC_LOAD_DYLINKER"
-        case .uuid: "LC_UUID"
-        case .codeSignature: "LC_CODE_SIGNATURE"
-        case .functionStarts: "LC_FUNCTION_STARTS"
-        case .dataInCode: "LC_DATA_IN_CODE"
-        case .sourceVersion: "LC_SOURCE_VERSION"
-        case .encryptionInfo64: "LC_ENCRYPTION_INFO_64"
-        case .buildVersion: "LC_BUILD_VERSION"
-        case .loadWeakDylib: "LC_LOAD_WEAK_DYLIB"
-        case .rpath: "LC_RPATH"
-        case .dyldInfoOnly: "LC_DYLD_INFO_ONLY"
-        case .main: "LC_MAIN"
-        case .dyldExportsTrie: "LC_DYLD_EXPORTS_TRIE"
-        case .dyldChainedFixups: "LC_DYLD_CHAINED_FIXUPS"
-        }
+    public let name: String
+
+    public init(rawValue: UInt32, name: String) {
+        self.rawValue = rawValue
+        self.name = name
     }
+
+    public static let segment64 = LoadCommandKind(rawValue: 0x19, name: "LC_SEGMENT_64")
+    public static let symtab = LoadCommandKind(rawValue: 0x2, name: "LC_SYMTAB")
+    public static let dysymtab = LoadCommandKind(rawValue: 0xB, name: "LC_DYSYMTAB")
+    public static let loadDylib = LoadCommandKind(rawValue: 0xC, name: "LC_LOAD_DYLIB")
+    public static let idDylib = LoadCommandKind(rawValue: 0xD, name: "LC_ID_DYLIB")
+    public static let loadDylinker = LoadCommandKind(rawValue: 0xE, name: "LC_LOAD_DYLINKER")
+    public static let uuid = LoadCommandKind(rawValue: 0x1B, name: "LC_UUID")
+    public static let codeSignature = LoadCommandKind(rawValue: 0x1D, name: "LC_CODE_SIGNATURE")
+    public static let functionStarts = LoadCommandKind(rawValue: 0x26, name: "LC_FUNCTION_STARTS")
+    public static let dataInCode = LoadCommandKind(rawValue: 0x29, name: "LC_DATA_IN_CODE")
+    public static let sourceVersion = LoadCommandKind(rawValue: 0x2A, name: "LC_SOURCE_VERSION")
+    public static let encryptionInfo64 = LoadCommandKind(rawValue: 0x2C, name: "LC_ENCRYPTION_INFO_64")
+    public static let buildVersion = LoadCommandKind(rawValue: 0x32, name: "LC_BUILD_VERSION")
+    public static let loadWeakDylib = LoadCommandKind(rawValue: 0x8000_0018, name: "LC_LOAD_WEAK_DYLIB")
+    public static let rpath = LoadCommandKind(rawValue: 0x8000_001C, name: "LC_RPATH")
+    public static let dyldInfoOnly = LoadCommandKind(rawValue: 0x8000_0022, name: "LC_DYLD_INFO_ONLY")
+    public static let main = LoadCommandKind(rawValue: 0x8000_0028, name: "LC_MAIN")
+    public static let dyldExportsTrie = LoadCommandKind(rawValue: 0x8000_0033, name: "LC_DYLD_EXPORTS_TRIE")
+    public static let dyldChainedFixups = LoadCommandKind(rawValue: 0x8000_0034, name: "LC_DYLD_CHAINED_FIXUPS")
 }
 
 /// One load command: its kind, byte range and decoded fields.
@@ -118,10 +103,13 @@ public struct Section: Hashable, Sendable {
     public let kind: RegionKind
     /// File offset of this `section_64` header inside its segment command.
     public let headerOffset: Int
+    /// Size of the header: 80 for `section_64`, 68 for `section`.
+    public let headerSize: Int
     public let fields: [FieldDescriptor]
 
     public init(name: String, segmentName: String, address: UInt64, size: Int, offset: Int,
-                typeDescription: String, kind: RegionKind, headerOffset: Int, fields: [FieldDescriptor]) {
+                typeDescription: String, kind: RegionKind, headerOffset: Int, headerSize: Int = Section.headerSize64,
+                fields: [FieldDescriptor]) {
         self.name = name
         self.segmentName = segmentName
         self.address = address
@@ -130,10 +118,13 @@ public struct Section: Hashable, Sendable {
         self.typeDescription = typeDescription
         self.kind = kind
         self.headerOffset = headerOffset
+        self.headerSize = headerSize
         self.fields = fields
     }
 
-    public static let headerSize = 80
+    /// Size of a `section_64` header.
+    public static let headerSize64 = 80
+    public var headerRange: Range<Int> { headerOffset..<(headerOffset + headerSize) }
     public var fileRange: Range<Int> { offset..<(offset + size) }
 }
 

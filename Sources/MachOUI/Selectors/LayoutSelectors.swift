@@ -87,7 +87,7 @@ public enum LayoutSelectors {
     }
 
     /// Shannon entropy in bits per byte (0…8).
-    static func entropy(_ bytes: ArraySlice<UInt8>) -> Double {
+    static func entropy<C: Collection<UInt8>>(_ bytes: C) -> Double {
         guard !bytes.isEmpty else { return 0 }
         var counts = [Int](repeating: 0, count: 256)
         for b in bytes { counts[Int(b)] += 1 }

@@ -62,6 +62,14 @@ final class Session {
             usleep(100_000)
         }
         guard app != nil else { fatalError("Mach window did not appear") }
+        // Pin the window frame so layout-dependent checks (rows on screen, truncation) do not depend
+        // on whatever size macOS restored for the window last time.
+        if let w = window {
+            var origin = CGPoint(x: 0, y: 25)
+            var size = CGSize(width: 1710, height: 1073)
+            if let o = AXValueCreate(.cgPoint, &origin) { AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, o) }
+            if let v = AXValueCreate(.cgSize, &size) { AXUIElementSetAttributeValue(w, kAXSizeAttribute as CFString, v) }
+        }
         focus()
         usleep(400_000)
         _ = newActions() // drop launch noise

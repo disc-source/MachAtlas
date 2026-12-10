@@ -17,7 +17,9 @@ public enum ChromeSelectors {
         let s = file.slices[state.sliceIdx]
         switch state.view {
         case .structure: return state.nodeID
-        case .layout: return .loadCommand(s.segments[state.segIdx].loadCommandIndex)
+        case .layout:
+            guard s.segments.indices.contains(state.segIdx) else { return .header }
+            return .loadCommand(s.segments[state.segIdx].loadCommandIndex)
         case .symbols: return .symbolsGroup
         case .signature: return .signatureGroup
         }
@@ -40,7 +42,7 @@ public enum ChromeSelectors {
         }
 
         let groups: [Group] = [
-            Group(id: .header, label: "Mach Header", tag: .header, detail: "\(MachHeader.size) B", detailMono: false,
+            Group(id: .header, label: "Mach Header", tag: .header, detail: "\(s.header.size) B", detailMono: false,
                   children: [], childrenMono: false),
             Group(id: .loadCommandsGroup, label: "Load Commands", tag: .loadCommands,
                   detail: "\(s.loadCommands.count)", detailMono: false,
@@ -76,6 +78,26 @@ public enum ChromeSelectors {
             }
         }
         return rows
+    }
+
+    /// Why a view has nothing to show for the current slice (nil when it does). The window shows
+    /// this message instead of running the view's selectors, which assume a non-empty table.
+    public static func unavailableMessage(_ file: MachOFile, _ state: ExplorerState) -> String? {
+        let s = file.slices[state.sliceIdx]
+        switch state.view {
+        case .structure:
+            return nil
+        case .layout:
+            return s.segments.isEmpty ? "This slice has no segments to lay out." : nil
+        case .symbols:
+            return s.symbols.isEmpty ? "This slice has no symbol table (LC_SYMTAB is missing or empty)." : nil
+        case .signature:
+            if !s.codeSignature.isPresent { return "This slice is not code signed (no LC_CODE_SIGNATURE)." }
+            if s.codeSignature.codeDirectory.nCodeSlots == 0 {
+                return "The code signature has no CodeDirectory with code pages to show."
+            }
+            return nil
+        }
     }
 
     /// `selectToolbar(file, ui)`.
