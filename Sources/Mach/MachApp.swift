@@ -4,9 +4,9 @@ import MachOCore
 import MachOUI
 import SwiftUI
 
-/// App entry point: one explorer window per opened file (File ▸ Open, drag and drop, `--open`),
-/// plus menu commands that dispatch into the focused window's store. A window without a file shows
-/// the built-in sample `hello` binary.
+/// App entry point: a welcome window at launch, then one explorer window per opened file (File ▸
+/// Open, drag and drop, `--open`), plus menu commands that dispatch into the focused window's store.
+/// An explorer window without a file shows the built-in sample `hello` binary.
 @main
 struct MachApp: App {
     init() {
@@ -15,8 +15,19 @@ struct MachApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Mach-O Explorer", id: "explorer", for: URL.self) { $url in
-            DocumentWindow(requested: url)
+        // First scene: the one SwiftUI opens at launch. It hands off to an explorer window right
+        // away when launched with `--open`, `--sample` or `--view`.
+        Window("Welcome to Mach-O Explorer", id: WelcomeWindow.id) {
+            WelcomeWindow()
+                .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+        .keyboardShortcut("1", modifiers: [.command, .shift])
+
+        WindowGroup("Mach-O Explorer", id: "explorer", for: OpenRequest.self) { $request in
+            DocumentWindow(request: request)
                 .onAppear { NSApplication.shared.activate(ignoringOtherApps: true) }
         }
         .windowStyle(.hiddenTitleBar)
@@ -46,11 +57,49 @@ enum LaunchOptions {
         return ExplorerView(rawValue: args[i + 1])
     }()
 
+    /// `--sample` (or `--view` without `--open`): start on the sample binary, skipping the welcome
+    /// window (UI checks, screenshots).
+    static let sample: Bool = CommandLine.arguments.contains("--sample") || view != nil
+
     /// Hands the `--open` file to the first window that asks, then nil.
     @MainActor static func takeInitialURL() -> URL? {
         defer { initialURL = nil }
         return initialURL
     }
+
+    /// Whether launch handling still has to run; true once per process.
+    @MainActor static func takeLaunch() -> Bool {
+        defer { launchPending = false }
+        return launchPending
+    }
+
+    @MainActor private static var launchPending = true
+}
+
+// MARK: - Open requests
+
+/// What an explorer window opens: a file, and optionally the slice to start on.
+struct OpenRequest: Codable, Hashable {
+    var url: URL
+    /// Architecture name of the slice to show first; nil for the default slice.
+    var arch: String?
+}
+
+/// App-wide state shared by the windows.
+@MainActor
+enum AppModel {
+    /// Settings and recent files. `MACH_DEFAULTS_SUITE=<name>` keeps them in a separate domain
+    /// (UI checks seed their own recent files there, leaving the user's untouched).
+    nonisolated(unsafe) static let defaults: UserDefaults = ProcessInfo.processInfo.environment["MACH_DEFAULTS_SUITE"]
+        .flatMap { UserDefaults(suiteName: $0) } ?? .standard
+
+    static let recents = RecentFilesStore(defaults: defaults)
+
+    /// `@AppStorage` keys.
+    static let showWelcomeKey = "showWelcomeAtLaunch"
+    static let openNativeSliceKey = "openNativeSlice"
+
+    static var openNativeSlice: Bool { defaults.bool(forKey: openNativeSliceKey) }
 }
 
 // MARK: - Document window
@@ -64,6 +113,7 @@ struct DocumentWindow: View {
     }
 
     @State private var url: URL?
+    @State private var arch: String?
     @State private var phase: Phase = .loading
     @State private var warningsDismissed = false
     @Environment(\.openWindow) private var openWindow
@@ -71,15 +121,16 @@ struct DocumentWindow: View {
     /// SwiftUI re-runs this on every parent update and keeps only the first `State` values, so it
     /// must stay free of side effects; the store is built once, in `load()`.
     @MainActor
-    init(requested: URL?) {
-        _url = State(initialValue: requested ?? LaunchOptions.takeInitialURL())
+    init(request: OpenRequest?) {
+        _url = State(initialValue: request?.url)
+        _arch = State(initialValue: request?.arch)
     }
 
     var body: some View {
         content
             .task(id: url) { await load() }
             .dropDestination(for: URL.self) { urls, _ in
-                urls.forEach { openWindow(value: $0) }
+                urls.forEach { openWindow(value: OpenRequest(url: $0)) }
                 return !urls.isEmpty
             }
             .focusedSceneValue(\.explorerStore, store)
@@ -112,7 +163,7 @@ struct DocumentWindow: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 480)
                     .textSelection(.enabled)
-                Button("Open Another File…") { OpenPanel.choose().forEach { openWindow(value: $0) } }
+                Button("Open Another File…") { OpenPanel.choose().forEach { openWindow(value: OpenRequest(url: $0)) } }
             }
             .padding(32)
             .frame(minWidth: 980, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
@@ -140,15 +191,21 @@ struct DocumentWindow: View {
         let source = ParserFileSource(url: url)
         do {
             let file = try await Task.detached(priority: .userInitiated) { try source.load() }.value
-            phase = .loaded(Self.makeStore(file))
+            let archs = file.slices.map(\.cpu.name)
+            let sliceIdx = arch.flatMap { a in archs.firstIndex(of: a) }
+                ?? (AppModel.openNativeSlice && archs.count > 1 ? HostArch.nativeIndex(in: archs) : nil)
+            let store = Self.makeStore(file, sliceIdx: sliceIdx)
+            AppModel.recents.add(RecentFile(path: url.path, fileType: store.slice.header.fileType,
+                                            archs: archs, openedAt: Date()))
+            phase = .loaded(store)
         } catch {
             phase = .failed(String(describing: error))
         }
     }
 
     @MainActor
-    private static func makeStore(_ file: MachOFile) -> ExplorerStore {
-        let store = ExplorerStore(file: file)
+    private static func makeStore(_ file: MachOFile, sliceIdx: Int? = nil) -> ExplorerStore {
+        let store = ExplorerStore(file: file, state: ExplorerState(file: file, sliceIdx: sliceIdx))
         if let view = LaunchOptions.view { store.send(.setView(view)) }
         return store
     }
@@ -203,6 +260,50 @@ enum OpenPanel {
         panel.allowsMultipleSelection = true
         return panel.runModal() == .OK ? panel.urls : []
     }
+
+    /// Asks for an app, starting in /Applications.
+    @MainActor static func chooseApp() -> URL? {
+        let panel = NSOpenPanel()
+        panel.title = "Open an App"
+        panel.prompt = "Open"
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.treatsFilePackagesAsDirectories = false
+        panel.allowsMultipleSelection = false
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    /// Asks for a typed or pasted path. Returns nil when cancelled or when nothing is at the path
+    /// (after saying so).
+    @MainActor static func goToPath() -> URL? {
+        let alert = NSAlert()
+        alert.messageText = "Go to Path"
+        alert.informativeText = "Type or paste the path of a Mach-O file or bundle."
+        alert.addButton(withTitle: "Open")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+        field.placeholderString = "/usr/lib/dyld"
+        field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        if let pasted = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           pasted.hasPrefix("/") || pasted.hasPrefix("~"), !pasted.contains("\n") {
+            field.stringValue = pasted
+        }
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let path = (field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
+        guard !path.isEmpty else { return nil }
+        guard FileManager.default.fileExists(atPath: path) else {
+            let missing = NSAlert()
+            missing.messageText = "Nothing at “\(path)”"
+            missing.informativeText = "Check the path and try again."
+            missing.runModal()
+            return nil
+        }
+        return URL(fileURLWithPath: path)
+    }
 }
 
 // MARK: - Commands
@@ -219,14 +320,18 @@ extension FocusedValues {
     }
 }
 
-/// File ▸ Open (⌘O) and Help ▸ Open Sample Binary.
+/// File ▸ Open (⌘O), Open an App (⇧⌘A), Go to Path (⇧⌘G) and Help ▸ Open Sample Binary.
 struct FileCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Open…") { OpenPanel.choose().forEach { openWindow(value: $0) } }
+            Button("Open…") { OpenPanel.choose().forEach { openWindow(value: OpenRequest(url: $0)) } }
                 .keyboardShortcut("o", modifiers: .command)
+            Button("Open an App…") { OpenPanel.chooseApp().map { openWindow(value: OpenRequest(url: $0)) } }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+            Button("Go to Path…") { OpenPanel.goToPath().map { openWindow(value: OpenRequest(url: $0)) } }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
         }
         CommandGroup(after: .help) {
             Button("Open Sample Binary") { openWindow(id: "explorer") }

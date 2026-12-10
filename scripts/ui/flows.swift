@@ -12,11 +12,12 @@ struct Node {
     let el: AXUIElement
     let role: String
     let desc: String
+    let title: String
     let value: String
     let selected: Bool
     let enabled: Bool
     let frame: CGRect
-    var label: String { desc.isEmpty ? value : desc }
+    var label: String { !desc.isEmpty ? desc : !title.isEmpty ? title : value }
     var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
 }
 
@@ -42,7 +43,7 @@ final class Session {
     var logMark = 0
     let shots: URL
 
-    init(args: [String] = [], shots: URL) throws {
+    init(args: [String] = [], env extra: [String: String] = [:], shots: URL) throws {
         self.shots = shots
         logURL = FileManager.default.temporaryDirectory.appendingPathComponent("mach-ui-\(UUID().uuidString).log")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
@@ -50,6 +51,7 @@ final class Session {
         proc.arguments = args
         var env = ProcessInfo.processInfo.environment
         env["MACH_TRACE_ACTIONS"] = "1"
+        env.merge(extra) { $1 }
         proc.environment = env
         proc.standardError = try FileHandle(forWritingTo: logURL)
         proc.standardOutput = FileHandle.nullDevice
@@ -78,6 +80,16 @@ final class Session {
     var root: AXUIElement { AXUIElementCreateApplication(proc.processIdentifier) }
     var window: AXUIElement? { (attr(root, kAXWindowsAttribute) as? [AXUIElement])?.first }
 
+    /// Search every window (sheets, alerts, a second window), not only the first.
+    var allWindows = false
+
+    /// The app's windows that are on screen (a dismissed window can linger with zero size).
+    var windows: [AXUIElement] {
+        ((attr(root, kAXWindowsAttribute) as? [AXUIElement]) ?? []).filter { frameOf($0).width > 0 }
+    }
+
+    func windowTitles() -> [String] { windows.map { attr($0, kAXTitleAttribute) as? String ?? "" } }
+
     func focus() {
         if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier { app.activate() }
         usleep(150_000)
@@ -96,6 +108,7 @@ final class Session {
             let role = attr(e, kAXRoleAttribute) as? String ?? ""
             out.append(Node(el: e, role: role,
                             desc: attr(e, kAXDescriptionAttribute) as? String ?? "",
+                            title: attr(e, kAXTitleAttribute) as? String ?? "",
                             value: (attr(e, kAXValueAttribute)).map { "\($0)" } ?? "",
                             selected: attr(e, kAXSelectedAttribute) as? Bool ?? false,
                             enabled: attr(e, kAXEnabledAttribute) as? Bool ?? true,
@@ -103,7 +116,11 @@ final class Session {
             guard depth < 40 else { return }
             for k in (attr(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(k, depth + 1) }
         }
-        if let w = window { walk(w, 0) }
+        if allWindows {
+            windows.forEach { walk($0, 0) }
+        } else if let w = window {
+            walk(w, 0)
+        }
         return out
     }
 
@@ -136,6 +153,36 @@ final class Session {
             usleep(40_000)
         }
         settle()
+    }
+
+    func doubleClick(_ p: CGPoint) {
+        focus()
+        let src = CGEventSource(stateID: .hidSystemState)
+        for clickState in [1, 2] {
+            for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+                let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: .left)
+                e?.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+                e?.post(tap: .cghidEventTap)
+                usleep(30_000)
+            }
+        }
+        settle()
+    }
+
+    /// AXPress on any element (check boxes, rows), not only buttons.
+    func axPress(_ n: Node) {
+        AXUIElementPerformAction(n.el, kAXPressAction as CFString)
+        settle()
+    }
+
+    /// Polls until `condition` holds or about `seconds` pass.
+    @discardableResult
+    func wait(_ seconds: Double = 4, _ condition: () -> Bool) -> Bool {
+        for _ in 0..<Int(seconds * 10) {
+            if condition() { return true }
+            usleep(100_000)
+        }
+        return condition()
     }
 
     func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
@@ -234,10 +281,17 @@ func expectActions(_ s: Session, _ step: String, _ expected: [String]) {
           got == expected, "got \(got)")
 }
 
-func flow(_ name: String, args: [String] = [], shots: URL, _ body: (Session) -> Void) {
+func flow(_ name: String, args: [String] = [], env: [String: String] = [:], sample: Bool = true,
+          shots: URL, _ body: (Session) -> Void) {
+    // FLOWS_ONLY=F12,F13 runs only the flows whose names start with one of the prefixes.
+    if let only = ProcessInfo.processInfo.environment["FLOWS_ONLY"],
+       !only.split(separator: ",").contains(where: { name.hasPrefix($0 + " ") }) { return }
     currentFlow = name
     print("\n▶ \(name)")
-    let s = try! Session(args: args, shots: shots)
+    // `--sample` skips the welcome window and starts on the sample binary (`--view` implies it).
+    // Never put it before other options: AppKit reads `-key value` pairs, so `--sample --view layout`
+    // leaves `layout` looking like a document to open, and SwiftUI then opens no window at launch.
+    let s = try! Session(args: args.isEmpty && sample ? ["--sample"] : args, env: env, shots: shots)
     body(s)
     s.quit()
 }
@@ -252,6 +306,7 @@ let shots = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.a
 try? FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
 
 let viewNames = ["Structure", "Layout", "Symbols", "Signature"]
+
 
 flow("F1 Launch defaults", shots: shots) { s in
     check("window titled Mach-O Explorer", (attr(s.window!, kAXTitleAttribute) as? String) == "Mach-O Explorer")
@@ -644,6 +699,151 @@ flow("F11 Keyboard shortcuts", shots: shots) { s in
     s.key(34, [.maskCommand, .maskAlternate])
     check("⌥⌘I shows inspector", s.find("Inspector", role: "AXScrollArea") != nil)
 }
+
+// MARK: - Welcome window
+
+/// The welcome window runs against its own defaults domain, seeded with three recent files: a
+/// universal binary, a thin one (the app itself) and one that no longer exists.
+let welcomeSuite = "dev.mach.ui-flows.\(UUID().uuidString)"
+let thinPath = FileManager.default.currentDirectoryPath + "/.build/debug/Mach"
+do {
+    let now = Date().timeIntervalSinceReferenceDate
+    let seed: [[String: Any]] = [
+        ["path": "/usr/bin/true", "fileType": "MH_EXECUTE", "archs": ["x86_64", "arm64e"], "openedAt": now - 60],
+        ["path": thinPath, "fileType": "MH_EXECUTE", "archs": ["arm64"], "openedAt": now - 86_400],
+        ["path": "/nonexistent/gone.dylib", "fileType": "MH_DYLIB", "archs": ["arm64"], "openedAt": now - 3 * 86_400]
+    ]
+    let d = UserDefaults(suiteName: welcomeSuite)!
+    d.set(try! JSONSerialization.data(withJSONObject: seed), forKey: "recentFiles")
+    d.synchronize()
+}
+let welcomeEnv = ["MACH_DEFAULTS_SUITE": welcomeSuite]
+let welcomeTitle = "Welcome to Mach-O Explorer"
+let showAtLaunchLabel = "Show this window when Mach-O Explorer opens"
+
+flow("F12 Welcome window", env: welcomeEnv, sample: false, shots: shots) { s in
+    s.allWindows = true
+    s.wait { s.find("true, MH_EXECUTE", prefix: true) != nil }
+    check("launch shows only the welcome window", s.windowTitles() == [welcomeTitle], "\(s.windowTitles())")
+    check("app name and drop zone", s.has(text: "Mach-O Explorer") && s.has(text: "Drop a Mach-O file here"))
+    for b in ["Choose File…", "Open an App…", "Go to Path…", "Show in Finder", "Open"] {
+        check("button \(b)", s.find(b, role: "AXButton") != nil)
+    }
+    // A link-style button is not reported as AXButton; find it by its label.
+    check("Clear Recents link", s.find("Clear Recents") != nil)
+    check("recent count", s.has(text: "3 files"))
+    let universal = s.find("true, MH_EXECUTE", prefix: true)
+    check("universal row lists both slices", universal?.label.contains("x86_64 and arm64e") == true, universal?.label ?? "missing")
+    check("thin row", s.find("Mach, MH_EXECUTE, arm64", prefix: true) != nil)
+    check("missing row", s.find("gone.dylib, MH_DYLIB", prefix: true) != nil)
+    check("first row selected: Open enabled", s.find("Open", role: "AXButton")?.enabled == true)
+    s.screenshot("F12-welcome")
+
+    if let gone = s.find("gone.dylib, MH_DYLIB", prefix: true) {
+        s.click(gone.center)
+        expectActions(s, "click missing row", ["welcome.select(\"/nonexistent/gone.dylib\")"])
+        check("missing file: Open and Show in Finder disabled",
+              s.find("Open", role: "AXButton")?.enabled == false && s.find("Show in Finder", role: "AXButton")?.enabled == false)
+        s.key(126) // ↑
+        expectActions(s, "↑ moves to the thin row", ["welcome.select(\"\(thinPath)\")"])
+        check("existing file: Open enabled again", s.find("Open", role: "AXButton")?.enabled == true)
+    } else {
+        check("find missing row", false, "missing")
+    }
+
+    if let field = s.find("Filter recent files", role: "AXTextField") {
+        s.click(field.center)
+        s.type("true")
+        check("filter keeps matching rows only",
+              s.find("true, MH_EXECUTE", prefix: true) != nil && s.find("Mach, MH_EXECUTE", prefix: true) == nil)
+        check("count still shows every recent file", s.has(text: "3 files"))
+        s.press("Clear filter")
+        check("clearing the filter brings rows back", s.find("Mach, MH_EXECUTE", prefix: true) != nil)
+        _ = s.newActions()
+    } else {
+        check("find filter field", false, "missing")
+    }
+
+    // Go to Path runs a modal alert; click (AXPress would block until it closes).
+    if let go = s.find("Go to Path…", role: "AXButton") {
+        s.click(go.center)
+        let opened = s.wait { s.windowTitles().count > 1 || s.find("Go to Path", role: "AXStaticText") != nil }
+        let filter = s.find("Filter recent files", role: "AXTextField")?.frame
+        if opened, let pathField = s.nodes().first(where: { $0.role == "AXTextField" && $0.frame != filter }) {
+            AXUIElementSetAttributeValue(pathField.el, kAXValueAttribute as CFString, "/usr/lib/dyld" as CFString)
+            s.key(36) // Return: Open
+            check("Go to Path on a universal binary asks for the slice",
+                  s.wait { s.has(text: "“dyld” is a universal binary") })
+            check("slices listed with notes", s.find("x86_64, runs under Rosetta 2", role: "AXButton") != nil
+                  && s.find("arm64e, native on this Mac", role: "AXButton") != nil)
+            check("native slice preselected", s.find("Open arm64e", role: "AXButton") != nil)
+            s.screenshot("F12-slice-sheet")
+            s.press("Cancel")
+            check("Cancel closes the sheet, nothing opens",
+                  s.wait { !s.has(text: "“dyld” is a universal binary") } && s.windowTitles() == [welcomeTitle],
+                  "\(s.windowTitles())")
+        } else {
+            check("Go to Path alert with a text field", false, "\(s.windowTitles())")
+        }
+        _ = s.newActions()
+    }
+
+    if let box = s.find(showAtLaunchLabel, role: "AXCheckBox") {
+        s.axPress(box)
+        expectActions(s, "uncheck show at launch", ["welcome.showAtLaunch(false)"])
+        check("checkbox off", s.find(showAtLaunchLabel, role: "AXCheckBox")?.value == "0")
+    } else {
+        check("find show-at-launch checkbox", false, "missing")
+    }
+
+    if let row = s.find("true, MH_EXECUTE", prefix: true) {
+        s.doubleClick(row.center)
+        check("double-click on a universal row asks for the slice", s.wait { s.has(text: "“true” is a universal binary") },
+              "\(s.newActions())")
+        if let x86 = s.find("x86_64, runs under Rosetta 2", role: "AXButton") {
+            s.axPress(x86)
+            check("choosing x86_64 updates the Open button", s.find("Open x86_64", role: "AXButton") != nil)
+            s.press("Open x86_64")
+            check("opens an explorer window and closes the welcome window",
+                  s.wait { s.windowTitles() == ["true"] }, "\(s.windowTitles())")
+            check("opened on the chosen slice", s.newActions().contains("welcome.opened(/usr/bin/true, x86_64)"))
+            check("x86_64 slice selected in the sidebar", s.wait { s.find("x86_64, ", prefix: true)?.selected == true })
+            s.screenshot("F12-opened-x86_64")
+        }
+    } else {
+        check("find universal row", false, "missing")
+    }
+}
+
+flow("F13 Welcome window turned off", env: welcomeEnv, sample: false, shots: shots) { s in
+    s.allWindows = true
+    check("launch reopens the most recent file instead", s.wait { s.windowTitles() == ["true"] }, "\(s.windowTitles())")
+    s.key(18, [.maskCommand, .maskShift]) // ⇧⌘1
+    check("⇧⌘1 shows the welcome window", s.wait { s.windowTitles().contains(welcomeTitle) }, "\(s.windowTitles())")
+    check("most recent file first", s.find("true, MH_EXECUTE", prefix: true) != nil)
+    if let box = s.find(showAtLaunchLabel, role: "AXCheckBox") {
+        check("checkbox remembered off", box.value == "0")
+        s.axPress(box)
+        check("checkbox on again", s.find(showAtLaunchLabel, role: "AXCheckBox")?.value == "1")
+    } else {
+        check("find show-at-launch checkbox", false, "missing")
+    }
+    _ = s.newActions()
+    if let clear = s.find("Clear Recents") { s.axPress(clear) }
+    expectActions(s, "Clear Recents", ["welcome.clearRecents"])
+    check("empty list message", s.has(text: "Files you open appear here."))
+    check("Open disabled with nothing to open", s.find("Open", role: "AXButton")?.enabled == false)
+    check("Clear Recents disabled", s.find("Clear Recents")?.enabled == false)
+}
+
+flow("F14 Welcome window back on", env: welcomeEnv, sample: false, shots: shots) { s in
+    s.allWindows = true
+    check("launch shows the welcome window again", s.wait { s.windowTitles() == [welcomeTitle] }, "\(s.windowTitles())")
+    check("recent list stays cleared", s.has(text: "0 files") && s.has(text: "Files you open appear here."))
+}
+
+UserDefaults.standard.removePersistentDomain(forName: welcomeSuite)
+try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/Library/Preferences/\(welcomeSuite).plist")
 
 // MARK: - Report
 

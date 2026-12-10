@@ -229,3 +229,29 @@ struct MachOBridgeTests {
         #expect(!file.slices.isEmpty)
     }
 }
+
+// MARK: - File peek
+
+@Suite("File peek")
+struct FilePeekTests {
+    @Test func readsUniversalArchs() {
+        var bytes: [UInt8] = []
+        func be32(_ v: UInt32) { bytes += withUnsafeBytes(of: v.bigEndian, Array.init) }
+        be32(0xCAFE_BABE); be32(2)
+        be32(0x0100_0007); be32(3); be32(0x4000); be32(0x100); be32(14) // x86_64
+        be32(0x0100_000C); be32(0); be32(0x8000); be32(0x100); be32(14) // arm64
+        #expect(FilePeek.sliceArchs(in: Data(bytes)) == ["x86_64", "arm64"])
+    }
+
+    @Test func thinOrUnreadableIsEmpty() {
+        #expect(FilePeek.sliceArchs(in: Data([0xCF, 0xFA, 0xED, 0xFE, 0, 0, 0, 0])).isEmpty)
+        #expect(FilePeek.sliceArchs(in: Data([1, 2])).isEmpty)
+        #expect(FilePeek.sliceArchs(of: URL(fileURLWithPath: "/nonexistent/file")).isEmpty)
+    }
+
+    @Test func realUniversalBinary() {
+        let archs = FilePeek.sliceArchs(of: URL(fileURLWithPath: "/usr/bin/true"))
+        // System binaries are universal on current macOS; skip quietly where they are not.
+        if !archs.isEmpty { #expect(archs.count > 1) }
+    }
+}

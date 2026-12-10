@@ -95,8 +95,10 @@ public struct ExplorerState: Hashable, Sendable {
     /// Initial state matching the design's screens: last slice, the `__TEXT` segment command with
     /// its Segment Name field and, in the Symbols view, the first imported symbol (it shows a binding),
     /// else `_main`. Files without those fall back to the header and the first entry of each table.
-    public init(file: MachOFile) {
-        sliceIdx = max(0, file.slices.count - 1)
+    /// `sliceIdx` picks another slice to start on (the welcome window's slice chooser).
+    public init(file: MachOFile, sliceIdx requested: Int? = nil) {
+        sliceIdx = requested.flatMap { file.slices.indices.contains($0) ? $0 : nil }
+            ?? max(0, file.slices.count - 1)
         expandedLibraries = Set(file.slices.flatMap(\.dylibs).map(\.path))
         guard file.slices.indices.contains(sliceIdx) else { return }
         let s = file.slices[sliceIdx]

@@ -53,6 +53,24 @@ public enum Theme {
     public static let positive = gotText
     public static let negative = Color(light: 0xC4261D, dark: 0xFF6B60)
 
+    // Welcome window
+    public static let dropZone = Color(light: 0xF7F7F8, dark: 0x26262A)
+    public static let dropZoneTargeted = Color(light: 0xEAF2FF, dark: 0x1F3A5E)
+    public static let dropZoneBorder = Color(light: 0xB5B5BA, dark: 0x5A5A5F)
+    public static let iconTile = Color(light: 0xEDEDF0, dark: 0x3A3A3F)
+
+    /// Fill of a recent file's document-icon badge.
+    public static func fileBadge(_ badge: FileBadge) -> Color {
+        switch badge {
+        case .executable: Color(light: 0x0064E1, dark: 0x0064E1)
+        case .app: Color(light: 0x5856D6, dark: 0x5856D6)
+        case .dylib: Color(light: 0xB35C00, dark: 0xB35C00)
+        case .framework: Color(light: 0x1E7B3E, dark: 0x1E7B3E)
+        case .bundle: Color(light: 0x8E44D9, dark: 0x8E44D9)
+        case .object, .other: Color(light: 0x5F5F64, dark: 0x5F5F64)
+        }
+    }
+
     /// Light tint of a page in the Page Hashes strip, by the segment it belongs to.
     public static func pageTint(_ kind: RegionKind) -> Color {
         switch kind {
