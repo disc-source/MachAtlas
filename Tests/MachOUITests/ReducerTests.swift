@@ -72,6 +72,15 @@ struct ReducerTests {
         #expect(run(.setSymbolSplit(0.4), .setSymbolSplit(.nan)).symbolSplit == 0.4)
     }
 
+    @Test func inspectorWidth() {
+        #expect(ExplorerState(file: file).inspectorWidth == ExplorerState.defaultInspectorWidth)
+        let s = run(.setInspectorWidth(400))
+        #expect(s.inspectorWidth == 400 && s.back.isEmpty)
+        #expect(run(.setInspectorWidth(10)).inspectorWidth == ExplorerState.inspectorWidthRange.lowerBound)
+        #expect(run(.setInspectorWidth(5_000)).inspectorWidth == ExplorerState.inspectorWidthRange.upperBound)
+        #expect(run(.setInspectorWidth(400), .setInspectorWidth(.infinity)).inspectorWidth == 400)
+    }
+
     @Test func outOfRangeActionsAreIgnored() {
         let start = ExplorerState(file: file)
         #expect(run(.selectField(99), .selectSegment(-1), .selectSymbol(42), .selectSlice(7)) == start)

@@ -43,7 +43,7 @@ public struct ExplorerWindow: View {
         if let message = ChromeSelectors.unavailableMessage(file, state) {
             frame(status: StatusBarProps(items: [StatusItem(file.slices[state.sliceIdx].cpu.name)],
                                          trailing: state.view.title),
-                  inspectorOpen: false) {
+                  state: state, send: send, inspectorOpen: false) {
                 EmptyMessage(message)
                     .padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -60,7 +60,7 @@ public struct ExplorerWindow: View {
         switch state.view {
         case .structure:
             let props = StructureSelectors.screen(file, state)
-            frame(status: props.status, inspectorOpen: state.inspectorOpen) {
+            frame(status: props.status, state: state, send: send) {
                 StructureScreen(props: props, send: send.map(Self.structureAction)).equatable()
             } inspector: {
                 StructureInspector(props: props).equatable()
@@ -71,21 +71,21 @@ public struct ExplorerWindow: View {
                 LayoutSelectors.byteMap(slice, cellSize: state.cellSize, focus: state.segIdx)
             }
             let props = LayoutSelectors.screen(file, state, byteMap: map)
-            frame(status: props.status, inspectorOpen: state.inspectorOpen) {
+            frame(status: props.status, state: state, send: send) {
                 LayoutScreen(props: props, send: send.map(Self.layoutAction)).equatable()
             } inspector: {
                 LayoutInspector(props: props).equatable()
             }
         case .symbols:
             let props = SymbolSelectors.screen(file, state)
-            frame(status: props.status, inspectorOpen: state.inspectorOpen) {
+            frame(status: props.status, state: state, send: send) {
                 SymbolsScreen(props: props, send: send.map(Self.symbolsAction)).equatable()
             } inspector: {
                 SymbolsInspector(props: props).equatable()
             }
         case .signature:
             let props = SignatureSelectors.screen(file, state)
-            frame(status: props.status, inspectorOpen: state.inspectorOpen) {
+            frame(status: props.status, state: state, send: send) {
                 SignatureScreen(props: props, send: send.map(Self.signatureAction)).equatable()
             } inspector: {
                 SignatureInspector(props: props).equatable()
@@ -93,7 +93,8 @@ public struct ExplorerWindow: View {
         }
     }
 
-    private func frame<Main: View, Inspector: View>(status: StatusBarProps, inspectorOpen: Bool,
+    private func frame<Main: View, Inspector: View>(status: StatusBarProps, state: ExplorerState,
+                                                    send: Send<ExplorerAction>, inspectorOpen: Bool? = nil,
                                                     @ViewBuilder main: () -> Main,
                                                     @ViewBuilder inspector: () -> Inspector) -> some View {
         VStack(spacing: 0) {
@@ -101,17 +102,12 @@ public struct ExplorerWindow: View {
                 main()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(Theme.content)
-                if inspectorOpen {
-                    // Content is pinned to the column's width: wider content (a deep exports trie)
-                    // otherwise widened the scroll content, which centred it over the main view.
-                    ScrollView(.vertical) { inspector().frame(width: Theme.Metric.inspectorWidth) }
-                        .frame(width: Theme.Metric.inspectorWidth)
-                        .clipped()
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .background(Theme.inspector)
-                        .overlay(alignment: .leading) { Theme.separator.frame(width: 1) }
-                        .accessibilityElement(children: .contain)
-                        .accessibilityLabel("Inspector")
+                if inspectorOpen ?? state.inspectorOpen {
+                    InspectorColumn(width: state.inspectorWidth, range: ExplorerState.inspectorWidthRange,
+                                    defaultWidth: ExplorerState.defaultInspectorWidth,
+                                    onResize: send.map { .setInspectorWidth($0) }) {
+                        inspector()
+                    }
                 }
             }
             StatusBar(props: status).equatable()

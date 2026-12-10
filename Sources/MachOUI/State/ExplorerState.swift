@@ -76,6 +76,10 @@ public struct ExplorerState: Hashable, Sendable {
     public var forward: [NavLocation] = []
     public var sidebarOpen = true
     public var inspectorOpen = true
+    /// Width of the inspector column, from its divider; clamped to `inspectorWidthRange`.
+    public var inspectorWidth = ExplorerState.defaultInspectorWidth
+    public static let defaultInspectorWidth = Double(Theme.Metric.inspectorWidth)
+    public static let inspectorWidthRange = 220.0...560.0
     public var expanded: Set<NodeID> = [.loadCommandsGroup]
 
     // Structure

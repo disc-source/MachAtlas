@@ -204,6 +204,20 @@ string chip, its import row and the fixups that bind it are highlighted and scro
 The Calculator suite (C11) checks the same following on a big binary: after scrolling the table to
 its end and selecting a symbol there, each tab brings that symbol's entry into view.
 
+### F16. Inspector divider
+
+The inspector column has a draggable divider on its leading edge. Its width is one setting for the
+window, shared by every view.
+
+| Click | Action | Result | ✓ |
+|---|---|---|---|
+| (on open) | | The inspector is 260 pt wide. | ✓ |
+| Drag the divider left 150 pt | one `setInspectorWidth(…)`, on release | The inspector widens to about 410 pt, following the pointer. | ✓ |
+| Drag far left, then far right | `setInspectorWidth(…)` | The width stops at 560 pt, then at 220 pt. | ✓ |
+| Divider, VoiceOver increment | `setInspectorWidth(240.0)` | The inspector widens 20 pt. | ✓ |
+| Symbols | | The width is kept. | ✓ |
+| Double-click the divider | `setInspectorWidth(260.0)` | Back to the default width. | ✓ |
+
 ### F10. Signature view (`--view signature`)
 
 The window opens with the sidebar highlighting Code Signature and page 0 selected. Opening the view

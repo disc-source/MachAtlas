@@ -13,6 +13,8 @@ public enum ExplorerAction: Hashable, Sendable {
     case forward
     case toggleSidebar
     case toggleInspector
+    /// The inspector column's width, from its divider; clamped to `inspectorWidthRange`.
+    case setInspectorWidth(Double)
     // Structure
     case selectField(Int)
     /// Jump to the node whose bytes contain a file offset (FileLayoutStrip).
@@ -111,6 +113,11 @@ public enum ExplorerReducer {
 
         case .toggleInspector:
             state.inspectorOpen.toggle()
+
+        case .setInspectorWidth(let width):
+            guard width.isFinite else { return }
+            let r = ExplorerState.inspectorWidthRange
+            state.inspectorWidth = min(max(width, r.lowerBound), r.upperBound)
 
         case .selectField(let i):
             guard (0..<fieldCount(state.nodeID, in: slice)).contains(i) else { return }

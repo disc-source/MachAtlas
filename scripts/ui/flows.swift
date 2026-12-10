@@ -371,6 +371,51 @@ flow("F15 Symbols: detail pane and divider", args: ["--view", "symbols"], shots:
     check("divider position kept (\(kept ?? -1) %)", kept != nil && percent() == kept)
 }
 
+flow("F16 Inspector divider", shots: shots) { s in
+    // The divider on the inspector's leading edge: a mouse drag sends one setInspectorWidth, on release.
+    let points = { () -> Int? in
+        s.find("Inspector divider").flatMap { attr($0.el, "AXValueDescription") as? String }
+            .flatMap { $0.split(separator: " ").first.flatMap { Int($0) } }
+    }
+    let inspectorWidth = { s.find("Inspector").map { Int($0.frame.width.rounded()) } }
+    guard let divider = s.find("Inspector divider") else { return check("find inspector divider", false, "missing") }
+    check("inspector starts 260 pt wide", points() == 260 && inspectorWidth() == 260,
+          "\(points() ?? -1), \(inspectorWidth() ?? -1)")
+    s.drag(from: divider.center, to: CGPoint(x: divider.center.x - 150, y: divider.center.y))
+    let acts = s.newActions()
+    check("drag left sends one setInspectorWidth", acts.count == 1 && acts[0].hasPrefix("setInspectorWidth("), "\(acts)")
+    check("inspector widened ~150 pt", inspectorWidth().map { abs($0 - 410) < 12 } == true, "\(inspectorWidth() ?? -1)")
+    s.screenshot("F16-wide")
+    // Past the limits the width stops at 560 and 220 pt.
+    if let d = s.find("Inspector divider") {
+        s.drag(from: d.center, to: CGPoint(x: d.center.x - 600, y: d.center.y))
+        _ = s.newActions()
+        check("width stops at 560 pt", inspectorWidth() == 560, "\(inspectorWidth() ?? -1)")
+    }
+    if let d = s.find("Inspector divider") {
+        s.drag(from: d.center, to: CGPoint(x: d.center.x + 800, y: d.center.y))
+        _ = s.newActions()
+        check("width stops at 220 pt", inspectorWidth() == 220, "\(inspectorWidth() ?? -1)")
+    }
+    // Accessibility: increment/decrement in 20 pt steps.
+    if let d = s.find("Inspector divider") {
+        s.adjust(d, up: true)
+        let a = s.newActions()
+        check("AXIncrement sends setInspectorWidth(240.0)", a == ["setInspectorWidth(240.0)"], "\(a)")
+    }
+    // The width is shared by every view, and kept when switching.
+    s.press("Symbols")
+    _ = s.newActions()
+    check("width kept in Symbols (240 pt)", inspectorWidth() == 240, "\(inspectorWidth() ?? -1)")
+    // A double-click puts the default width back.
+    if let d = s.find("Inspector divider") {
+        s.doubleClick(d.center)
+        let a = s.newActions()
+        check("double-click sends setInspectorWidth(260.0)", a.last == "setInspectorWidth(260.0)", "\(a)")
+        check("inspector back to 260 pt", inspectorWidth() == 260, "\(inspectorWidth() ?? -1)")
+    }
+}
+
 flow("F10 Signature view", args: ["--view", "signature"], shots: shots) { s in
     func waitFor(_ cond: () -> Bool) -> Bool {
         for _ in 0..<30 { if cond() { return true }; usleep(100_000) }
