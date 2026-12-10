@@ -176,14 +176,33 @@ sidebar highlights `LC_SEGMENT_64 (__TEXT)`.
 
 ### F9. Symbols view (`--view symbols`)
 
-The view opens with `_printf` selected and the status bar showing "3 of 3 symbols".
+The view opens with `_printf` selected and the status bar showing "3 of 3 symbols". The symbol table
+sits above a detail pane with three tabs, Strings, Imports and Fixups, behind a draggable divider (F15).
 
 | Click | Action | Result | ✓ |
 |---|---|---|---|
 | Filter chips All 3 / Exported 2 / Imported 1 / Local 0 | `setSymbolFilter(…)` | The rows and the status count change ("2 of 3", "1 of 3", "0 of 3", "3 of 3"), and the chip is selected. | ✓ |
 | Symbol rows | `selectSymbol(i)` | The row is highlighted. The inspector, string-pool chip, trie path and status bar follow it. `_main` lists the reference "LC_MAIN entryoff 0x3F58". | ✓ |
-| Import library disclosure (`/usr/lib/libSystem.B.dylib`) | `toggleLibrary(path)` | The imported symbol row ("bound in …") is hidden or shown. | ✓ |
+| Imports tab, then the library disclosure (`/usr/lib/libSystem.B.dylib`) | `setSymbolDetail(.imports)`, then `toggleLibrary(path)` | The imported symbol row ("bound in …") is hidden or shown. | ✓ |
 | A symbol hidden by the filter | none | Not clickable. The previous selection is kept. | ✓ |
+
+### F15. Symbols detail pane and divider (`--view symbols`)
+
+The table and the detail pane scroll separately. The detail pane follows the selected symbol: its
+string chip, its import row and the fixups that bind it are highlighted and scrolled into view.
+
+| Click | Action | Result | ✓ |
+|---|---|---|---|
+| (on open) | | The Strings tab is selected, and `_printf`'s chip is highlighted. | ✓ |
+| Symbol row `_main` | `selectSymbol(1)` | The highlight moves to `_main`'s chip. | ✓ |
+| Fixups tab | `setSymbolDetail(.fixups)` | The fixup that binds `_printf` is highlighted only while `_printf` is selected, and the pane header adds "1 binds the selected symbol". | ✓ |
+| Imports tab | `setSymbolDetail(.imports)` | `_printf`'s row is highlighted. | ✓ |
+| Drag the divider down 150 pt | one `setSymbolSplit(…)`, on release | The table grows, and the divider moves with the pointer. | ✓ |
+| Divider, VoiceOver decrement | `setSymbolSplit(…)` | The divider moves up 5 %. | ✓ |
+| Structure, then Symbols | | The tab and the divider position are kept. Neither adds history. | ✓ |
+
+The Calculator suite (C11) checks the same following on a big binary: after scrolling the table to
+its end and selecting a symbol there, each tab brings that symbol's entry into view.
 
 ### F10. Signature view (`--view signature`)
 
@@ -272,7 +291,7 @@ swift scripts/ui/axdump.swift       # dump the accessibility tree of a running M
 There are two suites, sharing the helpers in `scripts/ui/runner.swift`:
 
 - **`scripts/ui/flows.swift`**: the flows in this document, on the built-in sample binary. Its checks use the sample's exact values.
-- **`scripts/ui/calculator_flows.swift`**: flows C1–C10 on `/System/Applications/Calculator.app`, a universal binary with about 2,000 symbols, thousands of chained fixups and hundreds of code pages. They catch what the small sample cannot: views that build every row at once (the Symbols view once stalled for 11 s on this binary), and controls that squeeze when there are hundreds of items (the page-hash strip). The expected values are read from the binary with `lipo`, `otool` and `codesign`, so the suite keeps working after a macOS update changes Calculator. Set `CALCULATOR_BINARY` to run it on another universal binary.
+- **`scripts/ui/calculator_flows.swift`**: flows C1–C11 on `/System/Applications/Calculator.app`, a universal binary with about 2,000 symbols, thousands of chained fixups and hundreds of code pages. They catch what the small sample cannot: views that build every row at once (the Symbols view once stalled for 11 s on this binary), and controls that squeeze when there are hundreds of items (the page-hash strip). The expected values are read from the binary with `lipo`, `otool` and `codesign`, so the suite keeps working after a macOS update changes Calculator. Set `CALCULATOR_BINARY` to run it on another universal binary.
 
 Both suites use a throwaway defaults domain, so they neither read your preferences nor add files to your recent list.
 

@@ -274,6 +274,67 @@ calcFlow("C6 Symbols view", view: "symbols") { s in
     }
 }
 
+calcFlow("C11 Symbols: detail pane follows the selection", view: "symbols") { s in
+    guard let divider = s.find("Split divider") else { return check("find split divider", false, "missing") }
+    let tableArea = s.nodes().first { $0.role == "AXScrollArea" && $0.frame.maxY <= divider.frame.minY + 1
+                                      && $0.frame.height > 100 }?.frame
+    let detailArea = { s.nodes().first { $0.role == "AXScrollArea" && $0.frame.minY >= divider.frame.maxY - 1 }?.frame }
+    guard let tableArea else { return check("find table and detail panes", false, "missing") }
+
+    // Scroll the table to its end and select a symbol near the bottom: its string, import row and
+    // binds are far from the top of each detail pane.
+    s.scroll(at: CGPoint(x: tableArea.midX, y: tableArea.midY), lines: -400, times: 12)
+    let rows = s.nodes().filter {
+        $0.role == "AXButton" && tableArea.contains($0.frame)
+            && $0.label.split(separator: ",").first.flatMap { Int($0) } != nil
+    }
+    guard let row = rows.last, let index = row.label.split(separator: ",").first.flatMap({ Int($0) }) else {
+        return check("find a table row near the end", false, "none visible")
+    }
+    check("table scrolled to its end (row \(index))", index > 1_000)
+    s.press(row.label)
+    expectActions(s, "select symbol \(index)", ["selectSymbol(\(index))"])
+    let name = row.label.split(separator: ",").dropFirst().first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+
+    let marked = { () -> [Node] in
+        guard let area = detailArea() else { return [] }
+        return s.nodes().filter { $0.value == "selected" && area.intersects($0.frame) }
+    }
+    let inView = { (n: Node) in detailArea().map { $0.insetBy(dx: -1, dy: -1).contains(n.frame) } == true }
+
+    // Strings: the symbol's chip is marked and in view.
+    s.press("Strings ", prefix: true)
+    _ = s.newActions()
+    check("Strings: \(name)'s chip marked and in view", s.wait(3) { marked().contains { inView($0) && $0.label.contains(", _") } },
+          marked().map(\.label).joined(separator: " | "))
+    s.screenshot("C11-strings")
+
+    // Imports: the symbol's row is marked and in view (a library far down the outline).
+    s.press("Imports ", prefix: true)
+    expectActions(s, "Imports tab", ["setSymbolDetail(MachOUI.SymbolDetailPane.imports)"])
+    check("Imports: row marked and in view", s.wait(3) { marked().contains { inView($0) && $0.label.contains("bound in") } },
+          marked().map(\.label).joined(separator: " | "))
+    s.screenshot("C11-imports")
+
+    // Fixups: when the subtitle says the symbol is bound, a marked fixup is in view.
+    s.press("Fixups ", prefix: true)
+    expectActions(s, "Fixups tab", ["setSymbolDetail(MachOUI.SymbolDetailPane.fixups)"])
+    let bound = s.texts().contains { $0.hasSuffix("the selected symbol") }
+    let shown = s.wait(3) { marked().contains { inView($0) } }
+    check("Fixups: marked fixup in view exactly when the subtitle says it is bound (bound: \(bound))", bound == shown)
+    s.screenshot("C11-fixups")
+
+    // A symbol picked near the top brings each pane back up.
+    s.scroll(at: CGPoint(x: tableArea.midX, y: tableArea.midY), lines: 400, times: 12)
+    if let top = s.find("3, ", role: "AXButton", prefix: true) {
+        s.press(top.label)
+        _ = s.newActions()
+        s.press("Imports ", prefix: true)
+        _ = s.newActions()
+        check("Imports: back up to symbol 3's row", s.wait(3) { marked().contains { inView($0) && $0.label.contains("bound in") } })
+    }
+}
+
 calcFlow("C7 Signature view", view: "signature") { s in
     let verdict = { s.nodes().first { $0.label.hasPrefix("Verification: ") }?.label }
     let valid = { (f: SliceFacts) in "Verification: valid · \(f.pages)/\(f.pages) pages" }

@@ -170,6 +170,31 @@ final class Session {
         settle()
     }
 
+    /// A real mouse drag: press at `from`, move to `to` in small steps, release.
+    func drag(from: CGPoint, to: CGPoint, steps: Int = 12) {
+        focus()
+        let src = CGEventSource(stateID: .hidSystemState)
+        CGEvent(mouseEventSource: src, mouseType: .leftMouseDown, mouseCursorPosition: from, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        usleep(60_000)
+        for i in 1...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            let p = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
+            CGEvent(mouseEventSource: src, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left)?
+                .post(tap: .cghidEventTap)
+            usleep(25_000)
+        }
+        CGEvent(mouseEventSource: src, mouseType: .leftMouseUp, mouseCursorPosition: to, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        settle()
+    }
+
+    /// AXIncrement / AXDecrement on an adjustable element (sliders, split dividers).
+    func adjust(_ n: Node, up: Bool) {
+        AXUIElementPerformAction(n.el, (up ? kAXIncrementAction : kAXDecrementAction) as CFString)
+        settle()
+    }
+
     /// Scroll-wheel events at a point; negative `lines` scrolls down.
     func scroll(at p: CGPoint, lines: Int32, times: Int = 1) {
         focus()

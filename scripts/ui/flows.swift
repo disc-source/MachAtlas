@@ -292,17 +292,83 @@ flow("F9 Symbols view", args: ["--view", "symbols"], shots: shots) { s in
     _ = s.newActions()
     check("_main references LC_MAIN", s.has(text: "LC_MAIN entryoff 0x3F58"))
     s.screenshot("F9-main")
+    // The imports outline lives in the detail pane's Imports tab.
+    s.press("Imports 1")
+    expectActions(s, "Imports tab", ["setSymbolDetail(MachOUI.SymbolDetailPane.imports)"])
+    let printfImport = { s.find("_printf, bound in", prefix: true) }
+    check("import row shown", printfImport() != nil)
     s.press("Collapse /usr/lib/libSystem.B.dylib")
     expectActions(s, "collapse import library", ["toggleLibrary(\"/usr/lib/libSystem.B.dylib\")"])
-    check("import symbol hidden", !s.has(text: "bound in"))
+    check("import symbol hidden", printfImport() == nil)
     s.press("Expand /usr/lib/libSystem.B.dylib")
     expectActions(s, "expand import library", ["toggleLibrary(\"/usr/lib/libSystem.B.dylib\")"])
-    check("import symbol shown", s.has(text: "bound in"))
+    check("import symbol shown", printfImport() != nil)
     s.press("Exported 2")
     _ = s.newActions()
     s.press("2, _printf", prefix: true)
     check("filtered-out symbol not clickable", s.find("2, _printf", prefix: true) == nil)
     check("status still names selected _main", s.has(text: "_main"))
+}
+
+flow("F15 Symbols: detail pane and divider", args: ["--view", "symbols"], shots: shots) { s in
+    let tabs = ["Strings ", "Imports ", "Fixups "]
+    let selectedTab = { selectedLabel(s, in: tabs) }
+    check("Strings tab by default", selectedTab()?.hasPrefix("Strings ") == true, selectedTab() ?? "nil")
+    // The selected symbol's string chip is highlighted (and in view).
+    let chip = { (text: String) in s.nodes().first { $0.label.hasSuffix(", \(text)\\0") } }
+    check("_printf's string chip selected", chip("_printf")?.value == "selected")
+    s.press("1, _main", prefix: true)
+    expectActions(s, "select _main", ["selectSymbol(1)"])
+    check("chip follows the table to _main", chip("_main")?.value == "selected" && chip("_printf")?.value == "")
+    s.screenshot("F15-strings")
+
+    // Fixups: the bind of _printf is marked only while _printf is selected.
+    s.press("Fixups 1")
+    expectActions(s, "Fixups tab", ["setSymbolDetail(MachOUI.SymbolDetailPane.fixups)"])
+    check("Fixups tab selected", selectedTab()?.hasPrefix("Fixups ") == true)
+    let fixup = { s.find("__DATA_CONST · page 0, ", prefix: true) }
+    check("fixup not marked for _main", fixup() != nil && fixup()?.value == "")
+    s.press("2, _printf", prefix: true)
+    expectActions(s, "select _printf", ["selectSymbol(2)"])
+    check("fixup marked for _printf", fixup()?.value == "selected")
+    check("subtitle counts the binds", s.has(text: "0x8000 · 96 B · version 0 · 1 binds the selected symbol"))
+    s.screenshot("F15-fixups")
+
+    // Imports: the selected symbol's row is marked.
+    s.press("Imports 1")
+    expectActions(s, "Imports tab", ["setSymbolDetail(MachOUI.SymbolDetailPane.imports)"])
+    check("import row marked for _printf", s.find("_printf, bound in", prefix: true)?.value == "selected")
+
+    // Divider: a mouse drag sends one setSymbolSplit, on release. Adjustable elements report their
+    // value as AXValueDescription ("58 percent").
+    let percent = { () -> Int? in
+        s.find("Split divider").flatMap { attr($0.el, "AXValueDescription") as? String }
+            .flatMap { $0.split(separator: " ").first.flatMap { Int($0) } }
+    }
+    guard let divider = s.find("Split divider") else { return check("find split divider", false, "missing") }
+    check("divider starts at 58 %", percent() == 58, "\(percent() ?? -1)")
+    s.drag(from: divider.center, to: CGPoint(x: divider.center.x, y: divider.center.y + 150))
+    let acts = s.newActions()
+    check("drag sends one setSymbolSplit, larger", acts.count == 1 && acts[0].hasPrefix("setSymbolSplit(")
+          && (Double(acts[0].dropFirst(15).dropLast()) ?? 0) > 0.58, "\(acts)")
+    let moved = s.find("Split divider")
+    check("divider moved down ~150 pt", moved.map { abs($0.frame.minY - divider.frame.minY - 150) < 12 } == true,
+          "\(moved.map { Int($0.frame.minY - divider.frame.minY) } ?? 0)")
+    s.screenshot("F15-dragged")
+    // Accessibility: increment/decrement in 5 % steps.
+    if let d = s.find("Split divider"), let before = percent() {
+        s.adjust(d, up: false)
+        let a = s.newActions()
+        check("AXDecrement sends setSymbolSplit", a.count == 1 && a[0].hasPrefix("setSymbolSplit("), "\(a)")
+        check("value down 5 % (\(before) → \(percent() ?? -1))", percent() == before - 5)
+    }
+    // The pane and divider are kept when leaving and coming back to the view.
+    let kept = percent()
+    s.press("Structure")
+    s.press("Symbols")
+    _ = s.newActions()
+    check("Imports tab kept after switching views", selectedTab()?.hasPrefix("Imports ") == true)
+    check("divider position kept (\(kept ?? -1) %)", kept != nil && percent() == kept)
 }
 
 flow("F10 Signature view", args: ["--view", "signature"], shots: shots) { s in
