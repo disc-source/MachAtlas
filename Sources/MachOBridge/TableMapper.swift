@@ -145,7 +145,8 @@ struct TableMapper {
                 let room = limits.fixupEntries - total
                 let shown = locations.prefix(room)
                 pages.append(ChainedFixupPage(segment: name, page: page, pointerFormat: format, entries: shown.map {
-                    ChainedFixupEntry(address: $0.address, raw: $0.rawValue, description: describe($0))
+                    ChainedFixupEntry(address: $0.address, raw: $0.rawValue, description: describe($0),
+                                      bindName: bindName($0))
                 }))
                 total += shown.count
                 if total >= limits.fixupEntries {
@@ -172,6 +173,11 @@ struct TableMapper {
             return location.isBind ? "\(auth)bind · ordinal \(ordinal(location.pointer)) (out of range) · \(tail)"
                 : "raw · \(tail)"
         }
+    }
+
+    private func bindName(_ location: ChainedFixupLocation) -> String? {
+        if case let .bind(name)? = location.target { return name }
+        return nil
     }
 
     private func ordinal(_ p: Raw.DyldChainedPtr) -> UInt32 {

@@ -122,7 +122,8 @@ public struct StringPoolProps: Hashable, Sendable {
     }
 }
 
-/// The string table as chips; the selected symbol's string is highlighted. Pure.
+/// The string table as chips, in its own scroll area; the selected symbol's string is highlighted
+/// and scrolled into view. Pure.
 ///
 /// Chips are packed into lines from their text widths, which are cheap to compute (monospaced
 /// fonts), and the lines are lazy: a string table can hold thousands of entries, and building and
@@ -136,18 +137,24 @@ public struct StringPool: View, Equatable {
     static let spacing: CGFloat = 6
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PaneHeader(title: "String Table", detail: props.subtitle)
-            LazyVStack(alignment: .leading, spacing: Self.spacing) {
-                ForEach(Self.lines(widths: props.entries.map(StringChip.width), available: width)) { line in
-                    HStack(alignment: .top, spacing: Self.spacing) {
-                        ForEach(line.indices, id: \.self) { StringChip(props: props.entries[$0]) }
+        let lines = Self.lines(widths: props.entries.map(StringChip.width), available: width)
+        let active = props.entries.firstIndex(where: \.active)
+        let target = active.flatMap { a in lines.first { $0.indices.contains(a) }?.id }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Self.spacing) {
+                    ForEach(lines) { line in
+                        HStack(alignment: .top, spacing: Self.spacing) {
+                            ForEach(line.indices, id: \.self) { StringChip(props: props.entries[$0]) }
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .padding(EdgeInsets(top: 10, leading: 12, bottom: 12, trailing: 12))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .padding(EdgeInsets(top: 10, leading: 12, bottom: 12, trailing: 12))
+            // Lines depend on the width, so the selected string's line is found again when it changes.
+            .task(id: ScrollTarget(id: target, width: width)) { await scrollIntoView(proxy, target) }
         }
     }
 
@@ -195,6 +202,7 @@ public struct StringChip: View, Equatable {
     public var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(props.offset).font(Theme.Font.mono(10.5)).foregroundStyle(Theme.textTertiary)
+                .accessibilityHidden(true)
             Text(props.text)
                 .font(Theme.Font.mono(12))
                 .foregroundStyle(props.active ? Theme.onAccent : (props.padding ? Theme.textTertiary : Theme.stringChipText))
@@ -203,7 +211,25 @@ public struct StringChip: View, Equatable {
                 .background(RoundedRectangle(cornerRadius: 5).fill(
                     props.active ? Theme.accent : (props.padding ? Theme.paddingChip : Theme.stringChip)))
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(props.offset), \(props.text)")
+        .accessibilityValue(props.active ? "selected" : "")
+        .accessibilityAddTraits(props.active ? .isSelected : [])
     }
+}
+
+/// What a detail pane scrolls to, and the width it was laid out at.
+struct ScrollTarget<ID: Hashable>: Hashable {
+    let id: ID?
+    var width: CGFloat = 0
+}
+
+/// Brings the row with `id` to the middle of the pane, once the lazy list has had a pass to lay out.
+@MainActor
+func scrollIntoView<ID: Hashable>(_ proxy: ScrollViewProxy, _ id: ID?) async {
+    guard let id else { return }
+    await Task.yield()
+    proxy.scrollTo(id, anchor: .center)
 }
 
 // MARK: - ImportsOutline
@@ -213,11 +239,14 @@ public struct ImportedSymbolProps: Hashable, Sendable {
     public let name: String
     public let got: String
     public let stub: String
+    /// The symbol selected in the table.
+    public let selected: Bool
 
-    public init(name: String, got: String, stub: String) {
+    public init(name: String, got: String, stub: String, selected: Bool = false) {
         self.name = name
         self.got = got
         self.stub = stub
+        self.selected = selected
     }
 }
 
@@ -247,7 +276,8 @@ public struct ImportsOutlineProps: Hashable, Sendable {
     }
 }
 
-/// Libraries → imported symbols, with GOT and stub addresses. Pure.
+/// Libraries → imported symbols, with GOT and stub addresses, in its own scroll area. The selected
+/// symbol's row is highlighted and scrolled into view (its library's row when collapsed). Pure.
 public struct ImportsOutline: View, Equatable {
     public let props: ImportsOutlineProps
     public let onToggle: Send<String>
@@ -258,20 +288,32 @@ public struct ImportsOutline: View, Equatable {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PaneHeader(title: "Imports", detail: props.subtitle)
-            // Lazy over a flat list of rows: a library header, then its symbols when expanded. A big
-            // app imports thousands of symbols, and building them all at once stalled the window.
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(rows) { row in
-                    switch row {
-                    case let .library(lib): libraryRow(lib)
-                    case let .symbol(_, _, sym): symbolRow(sym)
+        let rows = rows
+        ScrollViewReader { proxy in
+            ScrollView {
+                // Lazy over a flat list of rows: a library header, then its symbols when expanded. A big
+                // app imports thousands of symbols, and building them all at once stalled the window.
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(rows) { row in
+                        switch row {
+                        case let .library(lib): libraryRow(lib)
+                        case let .symbol(_, _, sym): symbolRow(sym)
+                        }
                     }
                 }
+                .padding(EdgeInsets(top: 8, leading: 12, bottom: 12, trailing: 12))
             }
-            .padding(EdgeInsets(top: 8, leading: 12, bottom: 12, trailing: 12))
+            .task(id: ScrollTarget(id: Self.target(in: props))) { await scrollIntoView(proxy, Self.target(in: props)) }
         }
+    }
+
+    /// The selected symbol's row, or its library's row when the library is collapsed.
+    static func target(in props: ImportsOutlineProps) -> String? {
+        for lib in props.libraries {
+            guard let i = lib.symbols.firstIndex(where: \.selected) else { continue }
+            return lib.expanded ? Row.symbol(library: lib.path, index: i, lib.symbols[i]).id : lib.path
+        }
+        return nil
     }
 
     enum Row: Identifiable {
@@ -316,7 +358,13 @@ public struct ImportsOutline: View, Equatable {
         }
         .lineLimit(1)
         .font(Theme.Font.small)
-        .padding(EdgeInsets(top: 3, leading: 26, bottom: 3, trailing: 6))
+        .padding(EdgeInsets(top: 3, leading: 20, bottom: 3, trailing: 6))
+        .background(RoundedRectangle(cornerRadius: 4).fill(sym.selected ? Theme.highlight : .clear))
+        .padding(.leading, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(sym.name), bound in \(sym.got), called from \(sym.stub)")
+        .accessibilityValue(sym.selected ? "selected" : "")
+        .accessibilityAddTraits(sym.selected ? .isSelected : [])
     }
 
     public nonisolated static func == (l: Self, r: Self) -> Bool { l.props == r.props }
@@ -331,8 +379,12 @@ public struct FixupPageProps: Hashable, Sendable {
     public let address: String
     public let raw: String
     public let description: String
+    /// Binds the symbol selected in the table.
+    public let selected: Bool
 
-    public init(page: String, format: String, address: String, raw: String, description: String) {
+    public init(page: String, format: String, address: String, raw: String, description: String,
+                selected: Bool = false) {
+        self.selected = selected
         self.page = page
         self.format = format
         self.address = address
@@ -352,23 +404,27 @@ public struct FixupChainProps: Hashable, Sendable {
     }
 }
 
-/// Chained fixups per page. Pure.
+/// Chained fixups, in its own scroll area. Fixups that bind the selected symbol are highlighted, and
+/// the first is scrolled into view. Pure.
 public struct FixupChainView: View, Equatable {
     public let props: FixupChainProps
 
     public init(props: FixupChainProps) { self.props = props }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            PaneHeader(title: "Chained Fixups", detail: props.subtitle)
-            // Lazy, one line per fixup: a binary can have thousands (the bridge caps them at 5,000),
-            // and building a wrapping layout for each one stalled the window for seconds.
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(props.pages.enumerated()), id: \.offset) { _, p in
-                    FixupRow(props: p)
+        let target = props.pages.firstIndex(where: \.selected)
+        ScrollViewReader { proxy in
+            ScrollView {
+                // Lazy, one row per fixup: a binary can have thousands (the bridge caps them at 5,000),
+                // and building a wrapping layout for each one stalled the window for seconds.
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(props.pages.enumerated()), id: \.offset) { _, p in
+                        FixupRow(props: p)
+                    }
                 }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
+            .task(id: ScrollTarget(id: target)) { await scrollIntoView(proxy, target) }
         }
     }
 
@@ -397,7 +453,14 @@ struct FixupRow: View {
         }
         .font(Theme.Font.small)
         .foregroundStyle(Theme.textPrimary)
-        .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+        .padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 5).fill(props.selected ? Theme.highlight : .clear))
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(props.page), \(props.address), \(props.description)")
+        .accessibilityValue(props.selected ? "selected" : "")
+        .accessibilityAddTraits(props.selected ? .isSelected : [])
     }
 }
 

@@ -25,6 +25,9 @@ public enum ExplorerAction: Hashable, Sendable {
     case setSymbolFilter(SymbolVisibilityFilter)
     case selectSymbol(Int)
     case toggleLibrary(String)
+    case setSymbolDetail(SymbolDetailPane)
+    /// The symbol table's share of the height, from the divider; clamped to `symbolSplitRange`.
+    case setSymbolSplit(Double)
     // Signature
     case selectPage(Int)
     case selectSlot(Int)
@@ -145,6 +148,14 @@ public enum ExplorerReducer {
             } else {
                 state.expandedLibraries.insert(path)
             }
+
+        case .setSymbolDetail(let pane):
+            state.symbolDetail = pane
+
+        case .setSymbolSplit(let fraction):
+            guard fraction.isFinite else { return }
+            let r = ExplorerState.symbolSplitRange
+            state.symbolSplit = min(max(fraction, r.lowerBound), r.upperBound)
 
         case .selectPage(let i):
             guard (0..<slice.codeSignature.codeDirectory.nCodeSlots).contains(i) else { return }

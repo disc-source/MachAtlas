@@ -59,6 +59,19 @@ struct ReducerTests {
         #expect(run(.selectCell(offset: 0x8200)).segIdx == 3)
     }
 
+    @Test func symbolDetailPaneAndSplit() {
+        let start = ExplorerState(file: file)
+        #expect(start.symbolDetail == .strings && start.symbolSplit == ExplorerState.defaultSymbolSplit)
+        let s = run(.setSymbolDetail(.fixups), .setSymbolSplit(0.4))
+        #expect(s.symbolDetail == .fixups && s.symbolSplit == 0.4)
+        // Not navigation: no history entries.
+        #expect(s.back.isEmpty)
+        // The divider is clamped, and nonsense is ignored.
+        #expect(run(.setSymbolSplit(0.01)).symbolSplit == ExplorerState.symbolSplitRange.lowerBound)
+        #expect(run(.setSymbolSplit(5)).symbolSplit == ExplorerState.symbolSplitRange.upperBound)
+        #expect(run(.setSymbolSplit(0.4), .setSymbolSplit(.nan)).symbolSplit == 0.4)
+    }
+
     @Test func outOfRangeActionsAreIgnored() {
         let start = ExplorerState(file: file)
         #expect(run(.selectField(99), .selectSegment(-1), .selectSymbol(42), .selectSlice(7)) == start)

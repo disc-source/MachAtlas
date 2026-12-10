@@ -51,6 +51,13 @@ public enum CellSize: Hashable, Sendable, CaseIterable {
     }
 }
 
+/// What the Symbols view shows under the symbol table.
+public enum SymbolDetailPane: String, Hashable, Sendable, CaseIterable {
+    case strings, imports, fixups
+
+    public var title: String { rawValue.capitalized }
+}
+
 /// A point in navigation history.
 public struct NavLocation: Hashable, Sendable {
     public var view: ExplorerView
@@ -83,6 +90,12 @@ public struct ExplorerState: Hashable, Sendable {
     public var symIdx = 2
     public var symbolFilter: SymbolVisibilityFilter = .all
     public var expandedLibraries: Set<String> = []
+    /// The pane under the symbol table.
+    public var symbolDetail: SymbolDetailPane = .strings
+    /// The symbol table's share of the view's height; the detail pane gets the rest.
+    public var symbolSplit = ExplorerState.defaultSymbolSplit
+    public static let defaultSymbolSplit = 0.58
+    public static let symbolSplitRange = 0.2...0.85
 
     // Signature
     /// Selected code page (hash slot).

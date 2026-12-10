@@ -176,6 +176,20 @@ struct MachOBridgeTests {
         exerciseUI(file)
     }
 
+    @Test func bindFixupsNameTheirSymbol() throws {
+        // /bin/ls uses chained fixups on arm64e; each bind names an imported symbol of the slice.
+        let file = try ParserFileSource(url: URL(fileURLWithPath: "/bin/ls")).load()
+        let entries = file.slices.flatMap { s in s.chainedFixups.pages.flatMap(\.entries).map { (s, $0) } }
+        let binds = entries.filter { $0.1.bindName != nil }
+        guard !binds.isEmpty else { return } // no chained binds on this macOS's /bin/ls
+        for (s, e) in binds {
+            let name = try #require(e.bindName)
+            #expect(e.description.contains("→ \(name) ·"), "\(e.description)")
+            #expect(s.symbols.contains { $0.visibility == .imported && $0.name == name }, "\(name)")
+        }
+        #expect(entries.filter { $0.1.description.contains("rebase") }.allSatisfy { $0.1.bindName == nil })
+    }
+
     @Test func truncatedFileLoadsWithWarnings() throws {
         let dir = try tempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }

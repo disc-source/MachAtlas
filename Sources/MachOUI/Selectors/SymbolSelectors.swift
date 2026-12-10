@@ -12,8 +12,11 @@ public enum SymbolSelectors {
             filter: SymbolFilterProps(value: state.symbolFilter, counts: counts(s)),
             table: table,
             strings: stringPool(s, selected: sym),
-            imports: imports(s, expanded: state.expandedLibraries),
-            fixups: fixups(s),
+            imports: imports(s, expanded: state.expandedLibraries, selected: sym),
+            fixups: fixups(s, selected: sym),
+            detail: state.symbolDetail,
+            detailTabs: detailTabs(s),
+            split: state.symbolSplit,
             inspector: inspector(s, sym),
             references: ReferenceListProps(refs: references(s, sym)),
             trie: ExportTrieProps(rows: trieRows(s.exportsTrie, highlight: sym.name)),
@@ -68,13 +71,14 @@ public enum SymbolSelectors {
     }
 
     /// `selectImports(slice)`.
-    static func imports(_ s: Slice, expanded: Set<String>) -> ImportsOutlineProps {
+    static func imports(_ s: Slice, expanded: Set<String>, selected: Symbol? = nil) -> ImportsOutlineProps {
         let imported = s.symbols.filter { $0.visibility == .imported }
         let libs = s.dylibs.map { lib -> ImportLibraryProps in
             let syms = imported.enumerated().filter { $0.element.libraryOrdinal == lib.ordinal }.map { i, sym in
                 let addr = bindingAddresses(s, importIndex: i)
                 return ImportedSymbolProps(name: sym.name, got: "__got \(addr.got.map(Fmt.hex) ?? "—")",
-                                           stub: "__stubs \(addr.stub.map(Fmt.hex) ?? "—")")
+                                           stub: "__stubs \(addr.stub.map(Fmt.hex) ?? "—")",
+                                           selected: sym.id == selected?.id)
             }
             return ImportLibraryProps(
                 path: lib.path,
@@ -88,16 +92,33 @@ public enum SymbolSelectors {
     }
 
     /// `selectFixupChains(slice)`.
-    static func fixups(_ s: Slice) -> FixupChainProps {
+    /// Fixups that bind `selected` are marked, and the subtitle counts them.
+    static func fixups(_ s: Slice, selected: Symbol? = nil) -> FixupChainProps {
         let f = s.chainedFixups
+        let target = selected.flatMap { $0.visibility == .imported ? $0.name : nil }
+        var binds = 0
         let pages = f.pages.flatMap { page in
-            page.entries.map {
-                FixupPageProps(page: "\(page.segment) · page \(page.page)", format: page.pointerFormat,
-                               address: Fmt.hex($0.address), raw: "raw 0x" + Fmt.hexPadded($0.raw, 16),
-                               description: $0.description)
+            page.entries.map { e -> FixupPageProps in
+                let hit = target != nil && e.bindName == target
+                if hit { binds += 1 }
+                return FixupPageProps(page: "\(page.segment) · page \(page.page)", format: page.pointerFormat,
+                                      address: Fmt.hex(e.address), raw: "raw 0x" + Fmt.hexPadded(e.raw, 16),
+                                      description: e.description, selected: hit)
             }
         }
-        return FixupChainProps(subtitle: "\(Fmt.hex(f.offset)) · \(f.size) B · version \(f.version)", pages: pages)
+        var subtitle = "\(Fmt.hex(f.offset)) · \(f.size) B · version \(f.version)"
+        if binds > 0 { subtitle += " · \(binds) \(binds == 1 ? "binds" : "bind") the selected symbol" }
+        return FixupChainProps(subtitle: subtitle, pages: pages)
+    }
+
+    /// The detail tabs, each with how many entries it lists.
+    static func detailTabs(_ s: Slice) -> [SegmentOption<SymbolDetailPane>] {
+        let counts: [SymbolDetailPane: Int] = [
+            .strings: s.stringTable.entries.count,
+            .imports: s.symbols.filter { $0.visibility == .imported }.count,
+            .fixups: s.chainedFixups.pages.reduce(0) { $0 + $1.entries.count }
+        ]
+        return SymbolDetailPane.allCases.map { SegmentOption($0, "\($0.title) \(Fmt.grouped(counts[$0] ?? 0))") }
     }
 
     /// `selectSymbolDetail` (inspector half).

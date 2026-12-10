@@ -122,10 +122,34 @@ struct SelectorTests {
         let p = SymbolSelectors.screen(file, state)
         #expect(p.imports.subtitle == "1 library · 1 symbol")
         #expect(p.imports.libraries[0].symbols == [
-            ImportedSymbolProps(name: "_printf", got: "__got 0x100004000", stub: "__stubs 0x100003F8C")
+            ImportedSymbolProps(name: "_printf", got: "__got 0x100004000", stub: "__stubs 0x100003F8C", selected: true)
         ])
         #expect(p.fixups.pages[0].raw == "raw 0x8000000000000000")
-        #expect(p.fixups.subtitle == "0x8000 · 96 B · version 0")
+        #expect(p.fixups.subtitle == "0x8000 · 96 B · version 0 · 1 binds the selected symbol")
+    }
+
+    @Test func detailPaneFollowsTheSelectedSymbol() {
+        // _printf (imported, the default) is marked in Imports and in the fixup that binds it.
+        let printf = SymbolSelectors.screen(file, state)
+        #expect(printf.imports.libraries[0].symbols.map(\.selected) == [true])
+        #expect(printf.fixups.pages.map(\.selected) == [true])
+        // _main is defined here: nothing to mark, and the subtitle drops the count.
+        var s = state
+        s.symIdx = 1
+        let main = SymbolSelectors.screen(file, s)
+        #expect(main.imports.libraries[0].symbols.map(\.selected) == [false])
+        #expect(main.fixups.pages.map(\.selected) == [false])
+        #expect(main.fixups.subtitle == "0x8000 · 96 B · version 0")
+    }
+
+    @Test func detailTabsCountTheirEntries() {
+        var s = state
+        s.symbolDetail = .imports
+        s.symbolSplit = 0.4
+        let p = SymbolSelectors.screen(file, s)
+        #expect(p.detailTabs.map(\.label) == ["Strings \(file.slices[1].stringTable.entries.count)", "Imports 1", "Fixups 1"])
+        #expect(p.detailTabs.map(\.id) == SymbolDetailPane.allCases)
+        #expect(p.detail == .imports && p.split == 0.4)
     }
 
     @Test @MainActor func storeOnlyPublishesRealChanges() {

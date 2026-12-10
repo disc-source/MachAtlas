@@ -94,11 +94,14 @@ public struct ChainedFixupEntry: Hashable, Sendable {
     public let address: UInt64
     public let raw: UInt64
     public let description: String
+    /// The imported symbol a bind fixup points at; nil for rebases and unresolved binds.
+    public let bindName: String?
 
-    public init(address: UInt64, raw: UInt64, description: String) {
+    public init(address: UInt64, raw: UInt64, description: String, bindName: String? = nil) {
         self.address = address
         self.raw = raw
         self.description = description
+        self.bindName = bindName
     }
 }
 

@@ -311,7 +311,7 @@ public enum SampleHello {
         let fixups = ChainedFixups(offset: fixupsOff, size: fixupsSize, version: 0, pages: [
             ChainedFixupPage(segment: "__DATA_CONST", page: 0, pointerFormat: "DYLD_CHAINED_PTR_64_OFFSET", entries: [
                 ChainedFixupEntry(address: gotAddr, raw: 0x8000_0000_0000_0000,
-                                  description: "bind · ordinal 0 → _printf · next 0 (end)")
+                                  description: "bind · ordinal 0 → _printf · next 0 (end)", bindName: "_printf")
             ])
         ])
         let trie = ExportTrieNode(edge: "", children: [

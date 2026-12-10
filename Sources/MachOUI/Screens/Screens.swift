@@ -130,6 +130,10 @@ public struct SymbolsScreenProps: Hashable, Sendable {
     public let strings: StringPoolProps
     public let imports: ImportsOutlineProps
     public let fixups: FixupChainProps
+    /// The pane under the table, its tabs (with counts) and the table's share of the height.
+    public let detail: SymbolDetailPane
+    public let detailTabs: [SegmentOption<SymbolDetailPane>]
+    public let split: Double
     public let inspector: SymbolInspectorProps
     public let references: ReferenceListProps
     public let trie: ExportTrieProps
@@ -139,9 +143,12 @@ public struct SymbolsScreenProps: Hashable, Sendable {
 /// Events of the Symbols view.
 public enum SymbolsEvent: Hashable, Sendable {
     case filter(SymbolVisibilityFilter), selectSymbol(Int), toggleLibrary(String)
+    case detail(SymbolDetailPane), split(Double)
 }
 
-/// Symbols view: filter, table, string pool, imports, fixups. Pure composition.
+/// Symbols view: filter bar, then the symbol table over a detail pane (strings, imports or fixups),
+/// with a draggable divider between them. Each pane scrolls on its own, and the detail pane follows
+/// the selected symbol. Pure composition.
 public struct SymbolsScreen: View, Equatable {
     public let props: SymbolsScreenProps
     public let send: Send<SymbolsEvent>
@@ -161,14 +168,43 @@ public struct SymbolsScreen: View, Equatable {
             .padding(.horizontal, 12)
             .frame(height: 38)
             .overlay(alignment: .bottom) { Theme.separator.frame(height: 1) }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+            VerticalSplit(fraction: props.split, range: ExplorerState.symbolSplitRange,
+                          onResize: send.map { .split($0) }) {
+                ScrollView {
                     SymbolTable(props: props.table, onSelect: send.map { .selectSymbol($0) }).equatable()
-                    StringPool(props: props.strings).equatable().padding(.top, 8)
-                    ImportsOutline(props: props.imports, onToggle: send.map { .toggleLibrary($0) }).equatable()
-                    FixupChainView(props: props.fixups).equatable()
+                }
+            } bottom: {
+                VStack(spacing: 0) {
+                    HStack(spacing: 10) {
+                        SegmentedControl(options: props.detailTabs, selected: props.detail,
+                                         accessibilityLabel: "Symbol details", onChange: send.map { .detail($0) })
+                            .equatable()
+                        Spacer(minLength: 8)
+                        Text(detailSubtitle).font(Theme.Font.mono(11.5)).foregroundStyle(Theme.textTertiary)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 38)
+                    .background(Theme.pane)
+                    .overlay(alignment: .bottom) { Theme.separator.frame(height: 1) }
+                    Group {
+                        switch props.detail {
+                        case .strings: StringPool(props: props.strings).equatable()
+                        case .imports: ImportsOutline(props: props.imports, onToggle: send.map { .toggleLibrary($0) }).equatable()
+                        case .fixups: FixupChainView(props: props.fixups).equatable()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
+        }
+    }
+
+    private var detailSubtitle: String {
+        switch props.detail {
+        case .strings: props.strings.subtitle
+        case .imports: props.imports.subtitle
+        case .fixups: props.fixups.subtitle
         }
     }
 

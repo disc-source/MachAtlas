@@ -156,6 +156,8 @@ public struct ExplorerWindow: View {
         case .filter(let f): .setSymbolFilter(f)
         case .selectSymbol(let i): .selectSymbol(i)
         case .toggleLibrary(let p): .toggleLibrary(p)
+        case .detail(let pane): .setSymbolDetail(pane)
+        case .split(let f): .setSymbolSplit(f)
         }
     }
 }
