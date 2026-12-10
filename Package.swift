@@ -13,8 +13,8 @@ let package = Package(
         .executable(name: "MachAtlas", targets: ["MachAtlas"])
     ],
     dependencies: [
-        // The byte-level parser, a sibling checkout.
-        .package(path: "../MachOParser")
+        // The byte-level parser. Tracks main: the 1.0.0 tag predates the API the bridge uses.
+        .package(url: "https://github.com/disc-source/MachOParser.git", branch: "main")
     ],
     targets: [
         // Immutable Mach-O models, formatting helpers and the sample `hello` fixture. No UI.

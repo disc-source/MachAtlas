@@ -23,18 +23,16 @@ A native macOS app for exploring Mach-O binaries: executables, universal binarie
 
 - macOS 14 or later
 - Swift 6 (Xcode, or the Command Line Tools alone)
-- [MachOParser](https://github.com/disc-source/MachOParser), checked out next to this repository
 
 ## Getting started
 
 ```bash
-git clone https://github.com/disc-source/MachOParser.git
 git clone https://github.com/disc-source/MachAtlas.git
 cd MachAtlas
 swift run MachAtlas
 ```
 
-`Package.swift` refers to the parser as `../MachOParser`, so both folders must sit side by side.
+SwiftPM fetches [MachOParser](https://github.com/disc-source/MachOParser) from GitHub on the first build; the package tracks its `main` branch. To work on the parser alongside the app, run `swift package edit MachOParser --path ../MachOParser` (and `swift package unedit MachOParser` to go back).
 
 To build an app you can keep in /Applications:
 
