@@ -40,12 +40,32 @@ public struct ByteMapProps: Hashable, Sendable {
     public let cellBytes: Int
     public let rows: [ByteMapRowProps]
     public let cellSize: CellSize
+    /// Longest offset and segment label, in characters: they fix the map's width without scanning
+    /// every row on each render.
+    public let offsetChars: Int
+    public let labelChars: Int
+    /// File range drawn opaque, the rest dimmed; nil draws every cell at its own opacity (entropy).
+    public private(set) var focus: Range<Int>?
 
     public init(subtitle: String, cellBytes: Int, rows: [ByteMapRowProps], cellSize: CellSize) {
         self.subtitle = subtitle
         self.cellBytes = cellBytes
         self.rows = rows
         self.cellSize = cellSize
+        offsetChars = rows.last?.offset.count ?? 0 // offsets only grow
+        labelChars = rows.reduce(0) { max($0, $1.label.count) }
+    }
+
+    /// The same cells with `range` in focus. Entropy maps shade by entropy alone and keep no focus.
+    public func focused(on range: Range<Int>) -> ByteMapProps {
+        var copy = self
+        copy.focus = cellSize == .entropy ? nil : range
+        return copy
+    }
+
+    /// Opacity a cell at file offset `start` is drawn with.
+    public func opacity(_ cell: ByteMapCell, at start: Int) -> Double {
+        ByteMapGeometry.opacity(cell, at: start, focus: focus)
     }
 }
 
@@ -61,10 +81,6 @@ public struct ByteMap: View, Equatable {
         self.onCellSize = onCellSize
     }
 
-    /// One width for every row's offset label, from the longest offset: past 0xFFFFF a fixed width
-    /// wrapped the labels onto two lines.
-    var offsetWidth: CGFloat { ByteMapRow.offsetWidth(characters: props.rows.map(\.offset.count).max() ?? 0) }
-
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
@@ -77,73 +93,11 @@ public struct ByteMap: View, Equatable {
             .frame(height: 34)
             .overlay(alignment: .bottom) { Theme.separator.frame(height: 1) }
 
-            // Its own scroll area, lazy: a large binary has hundreds of rows, which were all built at
-            // once and pushed the segment table below thousands of points of map.
-            ScrollView([.horizontal, .vertical]) {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(props.rows) { row in
-                        ByteMapRow(props: row, cellBytes: props.cellBytes, offsetWidth: offsetWidth,
-                                   onSelectCell: onSelectCell).equatable()
-                    }
-                }
-                .padding(EdgeInsets(top: 12, leading: 12, bottom: 10, trailing: 12))
-            }
-            // A two-axis scroll view centres content narrower than itself; keep the map at the left.
-            .defaultScrollAnchor(.topLeading)
+            ByteMapScrollView(props: props, onSelectCell: onSelectCell)
         }
     }
 
     public nonisolated static func == (l: Self, r: Self) -> Bool { l.props == r.props }
-}
-
-/// One row of the map, drawn with `Canvas` (cheap for hundreds of cells). Leaf, pure.
-public struct ByteMapRow: View, Equatable {
-    public let props: ByteMapRowProps
-    public let cellBytes: Int
-    /// Width of the offset column, the same for every row of a map.
-    public let offsetWidth: CGFloat
-    public let onSelectCell: Send<Int>
-
-    static let cell: CGFloat = 14
-    static let gap: CGFloat = 2
-
-    /// The offset column's width for labels of up to `characters` characters (11 pt monospaced),
-    /// never narrower than the 48 pt the column has always had.
-    public static func offsetWidth(characters: Int) -> CGFloat {
-        max(48, ceil(CGFloat(characters) * 6.7) + 2)
-    }
-
-    public var body: some View {
-        HStack(spacing: 10) {
-            Text(props.offset).font(Theme.Font.mono(11)).foregroundStyle(Theme.textTertiary)
-                .lineLimit(1)
-                .fixedSize()
-                .frame(width: offsetWidth, alignment: .trailing)
-            let width = CGFloat(32) * (Self.cell + Self.gap) - Self.gap
-            Canvas { ctx, _ in
-                for (i, c) in props.cells.enumerated() {
-                    let rect = CGRect(x: CGFloat(i) * (Self.cell + Self.gap), y: 0, width: Self.cell, height: Self.cell)
-                    ctx.fill(Path(roundedRect: rect, cornerRadius: 2),
-                             with: .color(Theme.region(c.kind).opacity(c.opacity)))
-                }
-            }
-            .frame(width: width, height: Self.cell)
-            .contentShape(Rectangle())
-            .onTapGesture { location in
-                let i = Int(location.x / (Self.cell + Self.gap))
-                if i < props.cells.count { onSelectCell(props.startOffset + i * cellBytes) }
-            }
-            .accessibilityLabel("Byte map row \(props.offset)")
-            // One line at its natural width: squeezed, `__LINKEDIT` broke after `__LINK`.
-            Text(props.label).font(Theme.Font.mono(11)).foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .fixedSize()
-        }
-    }
-
-    public nonisolated static func == (l: Self, r: Self) -> Bool {
-        l.props == r.props && l.cellBytes == r.cellBytes && l.offsetWidth == r.offsetWidth
-    }
 }
 
 /// 64 B / 256 B / Entropy. Pure.

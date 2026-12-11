@@ -81,6 +81,7 @@ open Package.swift     # open in Xcode
 | Environment variable | Effect |
 |---|---|
 | `MACH_TRACE_ACTIONS=1` | Log every dispatched action, and every welcome-window event, to stderr. |
+| `MACH_TRACE_HITCHES=1` | Log every main-thread stall over 25 ms, scrolling included, to stderr (`hitch: 120 ms`). |
 | `MACH_DEFAULTS_SUITE=<name>` | Keep settings and recent files in a separate defaults domain (the UI flows use this). |
 
 ## Architecture

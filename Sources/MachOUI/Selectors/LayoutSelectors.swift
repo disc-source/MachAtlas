@@ -10,7 +10,7 @@ public enum LayoutSelectors {
         let s = file.slices[state.sliceIdx]
         let segIdx = min(state.segIdx, s.segments.count - 1)
         let seg = s.segments[segIdx]
-        let map = byteMap ?? self.byteMap(s, cellSize: state.cellSize, focus: segIdx)
+        let map = (byteMap ?? byteMapCells(s, cellSize: state.cellSize)).focused(on: focusRange(s, segIdx: segIdx))
         let cellBytes = state.cellSize.bytes
         let focused = seg.fileSize == 0 ? 0
             : (min(seg.fileOff + seg.fileSize, s.size) - seg.fileOff + cellBytes - 1) / cellBytes
@@ -39,15 +39,28 @@ public enum LayoutSelectors {
         LegendItem(.zeroFill, "Zero fill")
     ])
 
-    /// `selectByteMap(slice, cellSize)`: the expensive selector, memoized by the store.
+    /// The map with `segIdx`'s segment in focus: the cached cells plus the focused file range.
     public static func byteMap(_ s: Slice, cellSize: CellSize, focus segIdx: Int) -> ByteMapProps {
+        byteMapCells(s, cellSize: cellSize).focused(on: focusRange(s, segIdx: segIdx))
+    }
+
+    /// The file range drawn opaque in the 64 B / 256 B maps: the segment's bytes on disk (none for
+    /// `__PAGEZERO`, which dims the whole map).
+    static func focusRange(_ s: Slice, segIdx: Int) -> Range<Int> {
+        let seg = s.segments[min(max(segIdx, 0), s.segments.count - 1)]
+        return seg.fileSize > 0 ? seg.fileRange : 0..<0
+    }
+
+    /// `selectByteMap(slice, cellSize)`: the expensive selector, memoized by the store. Independent of
+    /// the focused segment, so a segment click does not rebuild millions of cells.
+    public static func byteMapCells(_ s: Slice, cellSize: CellSize) -> ByteMapProps {
         let cellBytes = cellSize.bytes
         let count = (s.size + cellBytes - 1) / cellBytes
-        let seg = s.segments[segIdx]
         let rowCount = (count + columns - 1) / columns
         var rows: [ByteMapRowProps] = []
         rows.reserveCapacity(rowCount)
         var sweep = RegionSweep(s)
+        let entropies = cellSize == .entropy ? cellEntropies(s, cellBytes: cellBytes) : []
         for r in 0..<rowCount {
             let rowStart = r * columns * cellBytes
             let rowRange = rowStart..<(rowStart + columns * cellBytes)
@@ -57,12 +70,7 @@ public enum LayoutSelectors {
                 guard i < count else { break }
                 let start = i * cellBytes
                 let range = start..<min(s.size, start + cellBytes)
-                let inFocus = seg.fileSize > 0 && seg.fileRange.contains(start)
-                let opacity: Double = if cellSize == .entropy {
-                    max(0.12, entropy(s.bytes[range]) / 8)
-                } else {
-                    inFocus ? 1 : 0.28
-                }
+                let opacity = cellSize == .entropy ? max(0.12, entropies[i] / 8) : 1
                 cells.append(ByteMapCell(kind: sweep.kind(of: range), opacity: opacity))
             }
             let label = s.segments.first { $0.fileSize > 0 && rowRange.contains($0.fileOff) }?.name ?? ""
@@ -123,6 +131,54 @@ public enum LayoutSelectors {
             case "__LINKEDIT": return .linkedit
             default: return .dataPadding
             }
+        }
+    }
+
+    /// Shannon entropy of each `cellBytes` cell of the slice, in bits per byte. Works on the raw
+    /// bytes with one reused count table, summing only the byte values a cell contains, with
+    /// `c·log2 c` looked up: per cell, a fresh 256-entry table and a pass over all of it took 2.3 s on
+    /// a 180 MB slice.
+    static func cellEntropies(_ s: Slice, cellBytes: Int) -> [Double] {
+        guard s.size > 0, cellBytes > 0 else { return [] }
+        let cLogC = (0...cellBytes).map { c in c == 0 ? 0 : Double(c) * log2(Double(c)) }
+        let cells = (s.size + cellBytes - 1) / cellBytes
+        let size = s.size
+        return [Double](unsafeUninitializedCapacity: cells) { out, initialized in
+            s.bytes.data(0..<size).withUnsafeBytes { (all: UnsafeRawBufferPointer) in
+                // Chunks of cells run in parallel, each with its own counts; raw pointers throughout,
+                // since array accesses in this loop (182 M bytes for Zed) cost more than the counting.
+                nonisolated(unsafe) let bytes = all.bindMemory(to: UInt8.self)
+                nonisolated(unsafe) let out = out
+                let chunk = 4096
+                DispatchQueue.concurrentPerform(iterations: (cells + chunk - 1) / chunk) { c in
+                    let counts = UnsafeMutablePointer<Int32>.allocate(capacity: 256)
+                    let seen = UnsafeMutablePointer<UInt8>.allocate(capacity: 256)
+                    counts.initialize(repeating: 0, count: 256)
+                    defer { counts.deallocate(); seen.deallocate() }
+                    for cell in (c * chunk)..<min(cells, (c + 1) * chunk) {
+                        let start = cell * cellBytes, end = min(size, start + cellBytes)
+                        var distinct = 0
+                        for i in start..<end {
+                            let b = bytes[i]
+                            if counts[Int(b)] == 0 {
+                                seen[distinct] = b
+                                distinct += 1
+                            }
+                            counts[Int(b)] += 1
+                        }
+                        var sum = 0.0
+                        for k in 0..<distinct {
+                            let b = Int(seen[k])
+                            sum += cLogC[Int(counts[b])]
+                            counts[b] = 0
+                        }
+                        let n = Double(end - start)
+                        // H = -Σ (c/n)·log2(c/n) = log2 n - Σ c·log2 c / n
+                        out[cell] = max(0, log2(n) - sum / n)
+                    }
+                }
+            }
+            initialized = cells
         }
     }
 

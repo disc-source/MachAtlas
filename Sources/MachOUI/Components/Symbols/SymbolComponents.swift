@@ -548,25 +548,13 @@ public struct ExportTrieView: View, Equatable {
 
     public var body: some View {
         InspectorGroup("Exports Trie", isLast: true) {
-            ForEach(Array(props.rows.enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 8) {
-                    Text(row.label).font(Theme.Font.mono(12))
-                        .foregroundStyle(row.isRoot ? Theme.textTertiary : Theme.textPrimary)
-                        .lineLimit(1).truncationMode(.middle)
-                    if let detail = row.detail {
-                        // The offset stays whole on one line; the label truncates instead.
-                        Text(detail)
-                            .font(row.detail?.hasPrefix("+") == true ? Theme.Font.mono(12) : Theme.Font.small)
-                            .foregroundStyle(Theme.textTertiary)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    Spacer(minLength: 0)
+            // Lazy, with rows that redraw only when their own props change: a large binary's trie has
+            // thousands of rows (6,319 for Zed), which, built at once, made scrolling the inspector
+            // crawl and a symbol selection (two rows change highlight) rebuild every one.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(props.rows.indices, id: \.self) { i in
+                    TrieRow(props: props.rows[i]).equatable()
                 }
-                .padding(.vertical, 3)
-                .padding(.trailing, 6)
-                .padding(.leading, 6 + Self.indent(depth: row.depth))
-                .background(RoundedRectangle(cornerRadius: 5).fill(row.highlighted ? Theme.highlight : .clear))
             }
         }
     }
@@ -577,6 +565,36 @@ public struct ExportTrieView: View, Equatable {
     static let maxIndentDepth = 8
 
     static func indent(depth: Int) -> CGFloat { CGFloat(min(max(depth, 0), maxIndentDepth)) * indentStep }
+}
+
+/// One exports-trie row: edge label, then the terminal offset or "non-terminal". Leaf, pure.
+public struct TrieRow: View, Equatable {
+    public let props: TrieRowProps
+
+    public init(props: TrieRowProps) { self.props = props }
+
+    public var body: some View {
+        HStack(spacing: 8) {
+            Text(props.label).font(Theme.Font.mono(12))
+                .foregroundStyle(props.isRoot ? Theme.textTertiary : Theme.textPrimary)
+                .lineLimit(1).truncationMode(.middle)
+            if let detail = props.detail {
+                // The offset stays whole on one line; the label truncates instead.
+                Text(detail)
+                    .font(detail.hasPrefix("+") ? Theme.Font.mono(12) : Theme.Font.small)
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 3)
+        .padding(.trailing, 6)
+        .padding(.leading, 6 + ExportTrieView.indent(depth: props.depth))
+        .background(RoundedRectangle(cornerRadius: 5).fill(props.highlighted ? Theme.highlight : .clear))
+    }
+
+    public nonisolated static func == (l: Self, r: Self) -> Bool { l.props == r.props }
 }
 
 #if DEBUG

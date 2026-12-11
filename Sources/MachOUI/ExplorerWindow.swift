@@ -67,8 +67,8 @@ public struct ExplorerWindow: View {
             }
         case .layout:
             let slice = file.slices[state.sliceIdx]
-            let map = store.cache.memo(ByteMapKey(slice: state.sliceIdx, cellSize: state.cellSize, seg: state.segIdx)) {
-                LayoutSelectors.byteMap(slice, cellSize: state.cellSize, focus: state.segIdx)
+            let map = store.cache.memo(ByteMapKey(slice: state.sliceIdx, cellSize: state.cellSize)) {
+                LayoutSelectors.byteMapCells(slice, cellSize: state.cellSize)
             }
             let props = LayoutSelectors.screen(file, state, byteMap: map)
             frame(status: props.status, state: state, send: send) {
@@ -165,7 +165,6 @@ public struct ExplorerWindow: View {
 struct ByteMapKey: Hashable {
     let slice: Int
     let cellSize: CellSize
-    let seg: Int
 }
 
 #if DEBUG

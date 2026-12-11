@@ -1,3 +1,4 @@
+import Foundation
 import MachOCore
 import Testing
 @testable import MachOUI
@@ -71,7 +72,11 @@ struct SelectorTests {
         #expect(cells[1].kind == .loadCommands)
         #expect(cells[0x3F40 / 64].kind == .textSection)
         #expect(cells[0x8100 / 64].kind == .codeSignature)
-        #expect(cells[0].opacity == 1 && cells[0x4000 / 64].opacity < 1)
+        #expect(map.opacity(cells[0], at: 0) == 1 && map.opacity(cells[0x4000 / 64], at: 0x4000) < 1)
+        // The cells do not depend on the focus; only the focused range does.
+        let other = LayoutSelectors.byteMap(s, cellSize: .b64, focus: 2)
+        #expect(other.rows == map.rows && other.focus != map.focus)
+        #expect(LayoutSelectors.byteMap(s, cellSize: .entropy, focus: 1).focus == nil)
         #expect(map.rows[8].label == "__DATA_CONST" && map.rows[16].label == "__LINKEDIT")
         #expect(LayoutSelectors.byteMap(s, cellSize: .b256, focus: 1).rows.flatMap(\.cells).count == 131)
     }
@@ -97,6 +102,36 @@ struct SelectorTests {
                 #expect(cells.map(\.kind) == expected)
             }
         }
+    }
+
+    /// The fast per-cell entropy agrees with the plain formula.
+    @Test func cellEntropiesMatchReference() {
+        for s in file.slices {
+            for cellBytes in [64, 256] {
+                let fast = LayoutSelectors.cellEntropies(s, cellBytes: cellBytes)
+                let reference = stride(from: 0, to: s.size, by: cellBytes).map {
+                    LayoutSelectors.entropy(s.bytes[$0..<min(s.size, $0 + cellBytes)])
+                }
+                #expect(fast.count == reference.count)
+                #expect(zip(fast, reference).allSatisfy { abs($0 - $1) < 1e-9 })
+            }
+        }
+    }
+
+    /// Drawing, clicks and accessibility share one geometry: rows from a rect, and the cell under a point.
+    @Test func byteMapGeometry() {
+        let g = ByteMapGeometry(rowCount: 89_102, offsetChars: 9, labelChars: 12)
+        let pitch = ByteMapGeometry.pitch
+        #expect(g.rows(in: CGRect(x: 0, y: 0, width: 100, height: 800)) == 0..<50)
+        #expect(g.rows(in: CGRect(x: 0, y: 12 + 50_000 * pitch, width: 100, height: 160)) == 50_000..<50_010)
+        #expect(g.rows(in: CGRect(x: 0, y: g.size.height - 20, width: 100, height: 40)) == 89_101..<89_102)
+        #expect(ByteMapGeometry(rowCount: 0, offsetChars: 0, labelChars: 0).rows(in: .infinite).isEmpty)
+        // Row 0x4000 / 512 = 32, cell 5 (the flows click at minX + 5 * 16 + 7).
+        let row = g.cellsRect(row: 32)
+        #expect(g.cell(at: CGPoint(x: row.minX + 5 * 16 + 7, y: row.midY))! == (32, 5))
+        #expect(g.cell(at: CGPoint(x: row.maxX + 1, y: row.midY)) == nil)       // past the last column
+        #expect(g.cell(at: CGPoint(x: row.minX + 7, y: row.maxY + 1)) == nil)    // in the gap under a row
+        #expect(g.offsetWidth == 63 && ByteMapGeometry.offsetWidth(characters: 6) == 48)
     }
 
     @Test func exportTrieIndentStopsGrowing() {

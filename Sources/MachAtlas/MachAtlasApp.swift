@@ -16,6 +16,7 @@ struct MachAtlasApp: App {
         // `swift run` launches a bare executable; make it a regular foreground app with the icon
         // that a packaged build gets from AppIcon.icns.
         NSApplication.shared.setActivationPolicy(.regular)
+        HitchMonitor.startIfRequested()
         if Bundle.main.bundleIdentifier == nil {
             NSApplication.shared.applicationIconImage = IconExport.image(size: 512)
         }
@@ -417,5 +418,30 @@ struct ExplorerCommands: Commands {
                 .keyboardShortcut("]", modifiers: .command)
                 .disabled(store == nil)
         }
+    }
+}
+
+// MARK: - Hitch monitor
+
+/// `MACH_TRACE_HITCHES=1`: logs every main-thread stall longer than 25 ms (a frame and a half at
+/// 60 Hz) to stderr as `hitch: <ms>`, including while scrolling. A debugging aid for large files.
+@MainActor
+enum HitchMonitor {
+    private static var last = ContinuousClock.now
+
+    static func startIfRequested() {
+        guard ProcessInfo.processInfo.environment["MACH_TRACE_HITCHES"] != nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let now = ContinuousClock.now
+                let gap = now - last
+                last = now
+                if gap > .milliseconds(25) {
+                    let ms = Double(gap.components.attoseconds) / 1e15 + Double(gap.components.seconds) * 1000
+                    FileHandle.standardError.write(Data("hitch: \(Int(ms)) ms\n".utf8))
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common) // .common keeps it firing during scroll tracking
     }
 }
